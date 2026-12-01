@@ -1,9 +1,6 @@
 {
   "model_name": "qwen3.8-flash-next-ud-iq3_xxs",
   "display_name": "Qwen3.8-Flash-Next UD-IQ3_XXS",
-  "aliases": [
-    "q3"
-  ],
   "exe": "/opt/strata/engine/strata",
   "tokenizer": "/data/pack-q3/tokenizer",
   "log": "/data/strata.log",

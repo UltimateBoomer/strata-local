@@ -2,6 +2,7 @@
   "cwd": "/opt/strata/terminal",
   "backend": "hip",
   "switch_on_request": true,
+  "idle_unload_s": 900,
   "models": {
     "q1": "server-q1.json",
     "q3": "server-q3.json",

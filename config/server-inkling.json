@@ -1,9 +1,6 @@
 {
   "model_name": "inkling-2-mini-ud-q4_k_xl",
   "display_name": "Inkling 2 Mini UD-Q4_K_XL",
-  "aliases": [
-    "inkling"
-  ],
   "exe": "/opt/strata/engine/strata-poly",
   "tokenizer": "/data/pack-inkling/tokenizer",
   "log": "/data/strata-inkling.log",

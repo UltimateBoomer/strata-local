@@ -120,8 +120,10 @@ and prepares all three. `STRATA_MODEL=<name>` still serves
 At each start `scripts/serve.py` writes one PolyStrata run config per model,
 `/tmp/strata-run/strata-<name>.json`, from `config/` (`scripts/run_configs.py`):
 `config/server.json` holds only what belongs to no model: the server's keys
-(`cwd`, `backend`, `switch_on_request`) and the models (`"models"`); any other key
-there is refused. Every model's `config/server-<name>.json` is the whole of that
+(`cwd`, `backend`, `switch_on_request`, `idle_unload_s`) and the models
+(`"models"`); any other key there is refused. `idle_unload_s` unloads whichever
+model is loaded after that many seconds without requests (0 or left out: never);
+the next request loads it again. Every model's `config/server-<name>.json` is the whole of that
 model, in the same shape: its names (`model_name`, `display_name`, `aliases`), its
 engine (`exe`), `tokenizer`, `log`, `sampling`, and its engine options as fields
 (`engine`, `engine_env`, `env`); the Qwen files add the drafter (`drafting`,

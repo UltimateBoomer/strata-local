@@ -16,8 +16,9 @@ from pathlib import Path
 
 import engine_config
 
-# keys of server.json that belong to the server, not to a model: every model takes them
-SERVER_KEYS = frozenset({"switch_on_request", "backend", "cwd", "unknown_model"})
+# keys of server.json that belong to the server, not to a model: every model takes them ("idle_unload_s": PolyStrata's
+# server unloads whichever model is loaded after that many seconds without requests, 0 or none: never)
+SERVER_KEYS = frozenset({"switch_on_request", "backend", "cwd", "unknown_model", "idle_unload_s"})
 # keys that are strata-local's own: read here, never written into a run config
 OWN_KEYS = frozenset({"models", "default"})
 

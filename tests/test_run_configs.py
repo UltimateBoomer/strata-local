@@ -43,6 +43,16 @@ class RunConfigTests(unittest.TestCase):
         self.assertEqual(run_configs.merge(common, {'exe': 'b', 'engine': {'y': 3}, 'cwd': '/x'}),
                          {'backend': 'hip', 'switch_on_request': True, 'cwd': '/x', 'exe': 'b', 'engine': {'y': 3}})
 
+    def test_idle_unload_is_the_servers(self):
+        """idle_unload_s in server.json reaches every model's run config."""
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'server.json').write_text(json.dumps({'cwd': '/w', 'idle_unload_s': 900,
+                                                               'models': {'a': 'server-a.json', 'b': 'server-b.json'}}))
+            for m in 'ab':
+                (Path(tmp) / f'server-{m}.json').write_text(json.dumps({'exe': m}))
+            configs, _ = run_configs.build(Path(tmp))
+            self.assertEqual({n: c['idle_unload_s'] for n, c in configs.items()}, {'a': 900, 'b': 900})
+
     def test_server_json_is_model_agnostic(self):
         """A model's setting in server.json is refused: it belongs in the model's file."""
         with tempfile.TemporaryDirectory() as tmp:
