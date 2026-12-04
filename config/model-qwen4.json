@@ -14,6 +14,16 @@
       "--out",
       "{pack}",
       "--compat-bf16"
+    ],
+    [
+      "make_profile.py",
+      "--no-base",
+      "--n-layer",
+      "40",
+      "--n-expert",
+      "256",
+      "--out",
+      "{pack}/expert-profile.bin"
     ]
   ]
 }

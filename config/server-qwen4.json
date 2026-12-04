@@ -42,7 +42,8 @@
     "resident_budget_gib": 14,
     "prefill": "auto",
     "pack": "/data/pack-qwen4",
-    "native": "/data/model-qwen4/Qwen4-35B-A3B-UD-IQ2_M-00001-of-00002.gguf"
+    "native": "/data/model-qwen4/Qwen4-35B-A3B-UD-IQ2_M-00001-of-00002.gguf",
+    "expert_profile": "/data/pack-qwen4/expert-profile.bin"
   },
   "vision": {
     "exe": "/opt/strata/engine/strata-vision",
