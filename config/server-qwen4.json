@@ -31,6 +31,7 @@
   },
   "engine": {
     "prompt_cache": 2,
+    "spec": 2,
     "resident_experts": true,
     "max_context": 65536,
     "kv": "int8",
