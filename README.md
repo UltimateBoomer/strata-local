@@ -92,22 +92,23 @@ make down
 ```
 
 Use your stored API key as a Bearer token and request model `q1`
-(`qwen3.8-flash-next-ud-iq1_m`), `q3` or `inkling`. `/v1/models` lists all three.
+(`qwen3.8-flash-next-ud-iq1_m`), `q3`, `q4` or `inkling`. `/v1/models` lists all four.
 `make down` preserves the model volume and credentials.
 
 ### Switching models
 
-One server holds three models and loads the one a request names (PolyStrata's
+One server holds four models and loads the one a request names (PolyStrata's
 `"switch_on_request"`, its `docs/BACKENDS.md`, "Changing the model"):
 
 | request `model` | model | engine | files |
 |---|---|---|---|
 | `q1`, `qwen3.8-flash-next-ud-iq1_m` | Qwen3.8-Flash-Next, Unsloth UD-IQ1_M (Dynamic V3.1) | `strata` | `config/{model,server}-q1.json` |
 | `q3`, `qwen3.8-flash-next-ud-iq3_xxs` | Qwen3.8-Flash-Next, Unsloth UD-IQ3_XXS (Dynamic V3.1) | `strata` | `config/{model,server}-q3.json` |
+| `q4`, `qwen4-35b-a3b-ud-iq2_m` | Qwen4-35B-A3B, Unsloth UD-IQ2_M (2026-12-04) | `strata-q4-lite` | `config/{model,server}-qwen4.json` |
 | `inkling`, `inkling-2-mini-ud-q4_k_xl` | Inkling 2 Mini, Unsloth UD-Q4_K_XL | `strata-poly` | `config/{model,server}-inkling.json` |
 
 ```sh
-make up                              # starts with q1; a request for q3 or inkling switches
+make up                              # starts with q1; a request for q3, q4 or inkling switches
 make up STRATA_VARIANT=inkling       # starts with Inkling 2 Mini instead
 ```
 
@@ -116,7 +117,7 @@ the loaded engine and starts the other (only one model is in memory at a time),
 then is answered by it with that model's tokenizer, chat template and sampling.
 `POST /v1/load {"model": "q3"}` switches by hand; a request that names no model,
 or a name none of them has, is answered by the loaded one. `make init` downloads
-and prepares all three. `STRATA_MODEL=<name>` still serves
+and prepares all four. `STRATA_MODEL=<name>` still serves
 `config/server-<name>.json` alone.
 
 At each start `scripts/serve.py` writes one PolyStrata run config per model,
@@ -143,6 +144,7 @@ through the API, one request at a time, the model's own sampling and thinking:
 | q1 (UD-IQ1_M) | 32-38 tokens/s | about 1,100 tokens/s |
 | q3 (UD-IQ3_XXS) | 16-17 tokens/s | about 940 tokens/s |
 | inkling (UD-Q4_K_XL, 200K context) | 47-49 tokens/s | about 490-530 tokens/s; 775 with its hipBLASLt table (9K, one request) |
+| q4 (UD-IQ2_M, 128K context) | 82 tokens/s (one request, no drafter) | about 1,100 tokens/s (2.5K), 950 (6K) |
 
 With PolyStrata 0.2.20-poly.4-hotfix merged (the fork's `9d7d9e2b`, same day, one
 request each, longer prompts): inkling wrote 42-50 tokens/s and read a 36,813-token
@@ -230,6 +232,45 @@ Each model keeps part of its experts on the card and the rest in RAM, within
 `--resident-budget-gib 22`; whatever does not fit is read from the SSD unbuffered
 (`STRATA_UNBUFFERED_LOAD=1`). IQ3_XXS's experts are larger, so more of them come
 from the SSD and it writes about half as fast as UD-IQ1_M.
+
+#### Qwen4-35B-A3B (`q4`)
+
+`q4` is Unsloth's UD-IQ2_M (2026-12-04, 26.6 GB in two shards plus
+`mmproj-BF16.gguf`), pinned at revision `85a5118` in `config/model-qwen4.json`. It
+is the same `qwen4exp` family as the Qwen3.8 models but a different *shape* (hidden
+2048, 40 layers, 16:2 heads, 32 GDN value heads, 256 experts top-8, expert width
+512, hyper-connection low rank 256), and this engine compiles one shape in
+(`engine/cmake/strata_geometry.cmake`). So the image builds a second engine for it,
+`engine/strata-q4-lite` (`-DSTRATA_GEOMETRY=q4_lite`, the header that already
+described this shape), and `config/server-qwen4.json` names it as the model's
+`exe`. The Qwen3.8 models keep `/opt/strata/engine/strata`.
+
+Three things this model's file does differently, all handled by the fork's
+`feat/qwen4-a3b`:
+
+* the reference conversion fuses four pairs of projections that read the same
+  input into one tensor (`attn_qkv_gate`, `ssm_beta_alpha`,
+  `hc_{attn,ffn}_down_inject`); `tools/iq_pack.py` writes the pair's rows as the
+  two tensors the engine expects, and the engine uploads the quantized halves from
+  their row ranges of the one GGUF tensor (no re-quantization);
+* its MTP block is *inside* the model file (`blk.40` of 41, with a
+  hyper-connection-wide head this engine has no drafter for): the geometry reader
+  takes the trunk (`block_count - nextn_predict_layers`) and the pack leaves the
+  block out, so drafting is off (`"drafting": "off"`) and suffix drafting, which
+  needs no drafter, still applies;
+* its tokenizer's pre-tokenizer name is `qwen4`, which llama.cpp maps to Qwen 3's
+  split rule with `ignore_merges`; `tools/strata_tokenizer.py` knows the name.
+
+`--resident-experts` needs a static expert profile of the model's own shape, and
+the shipped one is Flash-Next's 48×512, so the model's prepare step writes a
+neutral 40×256 profile into its pack (`tools/make_profile.py --no-base --n-layer 40
+--n-expert 256`). A native (IQ) pack also requires a verify window, so the run
+config passes `--spec 2` even with no drafter. The context starts at 128K
+(`"max_context": 131072`; a 85K-token prompt was measured at 78 s), and the model
+supports 1M - raise `max_context` if the expert cache can spare the KV. Its
+hipBLASLt table is not calibrated yet: add `scripts/hipblaslt-shapes/q4.txt` and
+`make tune` to make one, then point `engine_env.hipblaslt_tuning` at
+`config/<arch>-hipblaslt-<version>-q4.txt`.
 
 ### As a systemd service (Quadlet)
 
