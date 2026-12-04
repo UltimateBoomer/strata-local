@@ -7,6 +7,7 @@
     "q1": "server-q1.json",
     "q3": "server-q3.json",
     "q4": "server-qwen4.json",
+    "q4xl": "server-q4xl.json",
     "inkling": "server-inkling.json"
   }
 }
