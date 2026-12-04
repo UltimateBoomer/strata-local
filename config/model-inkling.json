@@ -4,6 +4,7 @@
   "files": [
     "Mainline_Support/Inkling-2-Mini-UD-Q4_K_XL.gguf_file"
   ],
+  "vision_file": "mmproj-F16.gguf",
   "rename": {
     "Mainline_Support/Inkling-2-Mini-UD-Q4_K_XL.gguf_file": "Inkling-2-Mini-UD-Q4_K_XL.gguf"
   },

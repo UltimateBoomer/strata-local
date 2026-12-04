@@ -1,0 +1,55 @@
+{
+  "model_name": "qwen4-35b-a3b-ud-iq2_m",
+  "display_name": "Qwen4-35B-A3B UD-IQ2_M",
+  "aliases": [
+    "q4"
+  ],
+  "exe": "/opt/strata/engine/strata-q4-lite",
+  "tokenizer": "/data/pack-qwen4/tokenizer",
+  "log": "/data/strata.log",
+  "drafting": "off",
+  "sampling": {
+    "temperature": 1.0,
+    "top_p": 0.95,
+    "top_k": 20,
+    "min_p": 0.0,
+    "presence_penalty": 0.0,
+    "repetition_penalty": 1.0
+  },
+  "engine_env": {
+    "resident_headroom_gib": 1,
+    "hip_wmma": 1,
+    "pa_fast": 1,
+    "select_wmma": 1,
+    "hc_upmix": 1,
+    "attn_lanecell": 1,
+    "attn_merge_v2": 1,
+    "tsum": 1,
+    "expdec": 1,
+    "gfx11_wmma_defaults": 0,
+    "unbuffered_load": true
+  },
+  "engine": {
+    "prompt_cache": 2,
+    "resident_experts": true,
+    "max_context": 65536,
+    "kv": "int8",
+    "pool_workers": 0,
+    "pcie_frac": 0.15,
+    "vram_reserve_mib": 512,
+    "vision": true,
+    "expert_cache": "auto",
+    "resident_budget_gib": 14,
+    "prefill": "auto",
+    "pack": "/data/pack-qwen4",
+    "native": "/data/model-qwen4/Qwen4-35B-A3B-UD-IQ2_M-00001-of-00002.gguf"
+  },
+  "vision": {
+    "exe": "/opt/strata/engine/strata-vision",
+    "mmproj": "/data/model-qwen4/mmproj-BF16.gguf",
+    "model": "/data/model-qwen4/Qwen4-35B-A3B-UD-IQ2_M-00001-of-00002.gguf",
+    "gpu": false,
+    "threads": 8,
+    "max_tokens": 300
+  }
+}

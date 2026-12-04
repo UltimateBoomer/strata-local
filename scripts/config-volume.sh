@@ -10,7 +10,11 @@
 # stay in the volume.
 set -eu
 VOLUME=strata-local-config
-cd "$(dirname "$0")/.."
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+cd "$script_dir/.."
+# .env names the Podman this deployment runs on (README: Remote host); make exports it, a run by hand does not.
+. "$script_dir/deploy-env.sh"
+dotenv_container_env "$PWD"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/strata-config.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 

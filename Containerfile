@@ -4,7 +4,9 @@ FROM $ROCM_IMAGE
 # The PolyStrata checkout (our fork of simplexai-labs/PolyStrata, its inkling-amd branch: upstream 0.2.20-poly.5
 # and a hipBLASLt table for Inkling 2 Mini's prompt products), which is upstream Strata 0.2.20 plus PolyStrata's own
 # engine, strata-poly, and its server: Qwen3.8-Flash-Next on Strata's engine (strata), Inkling 2 Mini on strata-poly,
-# one server that switches between them on request.
+# one server that switches between them on request.  strata-q4-lite is the same engine built for Qwen4-35B-A3B's shape
+# (the Qwen4 family's fused same-input projections, its in-file MTP block read as a trunk of 40 layers, and the qwen4
+# pre-tokenizer name are that branch's `feat/qwen4-a3b`).
 ARG HIP_ARCHITECTURES=gfx1101
 ARG BUILD_JOBS=8
 # The BLAS development packages the base image lacks; ROCm 10's -full images already carry them (as amdrocm-*).
@@ -50,6 +52,22 @@ RUN cmake -S engine -B build-hip -DCMAKE_BUILD_TYPE=Release \
     && cmake --build build-hip --target strata tune_hipblaslt -j "$BUILD_JOBS" \
     && cp build-hip/strata build-hip/tune_hipblaslt engine/ \
     && rm -rf build-hip
+# The same engine compiled for Qwen4-35B-A3B's shape: a model shape is compiled in (cmake/strata_geometry.cmake), so a
+# Qwen4 file of another shape needs a binary of its own.  q4_lite is include/strata/core/geometries/q4_lite.hpp's shape
+# (hidden 2048, 40 layers, 16:2 heads, 32 GDN value heads, 256 experts top-8, ff 512, hc low rank 256); the run config
+# of that model names this binary (config/server-qwen4.json "exe").
+RUN cmake -S engine -B build-q4 -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_PREFIX_PATH=/opt/rocm \
+    -DSTRATA_ENABLE_HIP=ON -DSTRATA_ENABLE_CUDA=OFF \
+    -DSTRATA_PREFILL_MMQ=ON \
+    -DSTRATA_BUILD_TESTS=OFF -DSTRATA_PORTABLE=ON \
+    -DCMAKE_HIP_ARCHITECTURES="$HIP_ARCHITECTURES" \
+    -DSTRATA_GGML_DIR=/opt/llama.cpp \
+    -DSTRATA_HIP_ARCHS="$HIP_ARCHITECTURES" \
+    -DSTRATA_GEOMETRY=q4_lite \
+    && cmake --build build-q4 --target strata -j "$BUILD_JOBS" \
+    && cp build-q4/strata engine/strata-q4-lite \
+    && rm -rf build-q4
 # strata-poly, PolyStrata's engine (Inkling 2 Mini: config/server-inkling.json), configured as PolyStrata's setup builds
 # it for an AMD card (setup.py's build_engine_poly_hip), in a tree of its own.
 RUN B=/opt/rocm/lib/llvm/amdgcn/bitcode; [ -d "$B" ] || B=/opt/rocm/amdgcn/bitcode; \
@@ -71,7 +89,7 @@ RUN cmake -S terminal/tools/vision -B build-vision -DCMAKE_BUILD_TYPE=Release \
     && rm -rf build-vision
 # The engine has no RUNPATH; ROCm 10's images, unlike ROCm 7's, do not register /opt/rocm/lib with the loader.
 RUN echo /opt/rocm/lib > /etc/ld.so.conf.d/zz-strata-rocm.conf && ldconfig \
-    && ldd engine/strata engine/strata-poly | (! grep 'not found')
+    && ldd engine/strata engine/strata-poly engine/strata-q4-lite | (! grep 'not found')
 # The rest of the tree: the server (terminal/serve), the Terminal's modules it imports, and the model preparation tools.
 COPY . ./
 COPY --from=local scripts/model-init.py scripts/serve.py scripts/engine_config.py scripts/run_configs.py \

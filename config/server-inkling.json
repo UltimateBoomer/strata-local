@@ -1,6 +1,9 @@
 {
   "model_name": "inkling-2-mini-ud-q4_k_xl",
   "display_name": "Inkling 2 Mini UD-Q4_K_XL",
+  "aliases": [
+    "inkling"
+  ],
   "exe": "/opt/strata/engine/strata-poly",
   "tokenizer": "/data/pack-inkling/tokenizer",
   "log": "/data/strata-inkling.log",
@@ -24,5 +27,13 @@
     "expert_profile": "/data/pack-inkling/expert-profile.txt",
     "kv_whole": true,
     "prompt_batch": 2048
+  },
+  "vision": {
+    "exe": "/opt/strata/engine/strata-vision",
+    "mmproj": "/data/model-inkling/mmproj-F16.gguf",
+    "model": "/data/model-inkling/Inkling-2-Mini-UD-Q4_K_XL.gguf",
+    "gpu": false,
+    "threads": 8,
+    "max_tokens": 300
   }
 }

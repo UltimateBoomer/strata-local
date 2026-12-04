@@ -210,8 +210,11 @@ def initialize(cfg, session, suffix=''):
     if sources:
         key['sources'] = [{'repository': s['repository'], 'revision': m['sha'], 'files': s['files']} for s, m in sources]
     identity = hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()[:16]
-    preparation_identity = hashlib.sha256(json.dumps(
-        {**cfg, 'revision': resolved}, sort_keys=True).encode()).hexdigest()[:16]
+    # vision_file is in neither identity: the download keys on repository, revision and files, and the projector
+    # changes no preparation step, so adding one to a downloaded model costs neither its download nor its pack.
+    prepared = {k: v for k, v in cfg.items() if k != 'vision_file'}
+    preparation_identity = hashlib.sha256(json.dumps({**prepared, 'revision': resolved},
+                                                     sort_keys=True).encode()).hexdigest()[:16]
     folder = DATA / 'models' / identity
     pack = DATA / 'packs' / preparation_identity
     fetch(session, cfg['repository'], metadata, cfg['files'] + ([cfg['vision_file']] if cfg.get('vision_file') else []), folder,

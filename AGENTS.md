@@ -11,5 +11,9 @@
   testing. It runs on this machine (pc26) either as the compose server (`make down`, back with `make up`) or as the
   Quadlet unit (`systemctl --user stop strata-local-server`, back with `systemctl --user start strata-local-server`);
   check which with `podman ps` and `systemctl --user status strata-local-server`.
-- `CONTAINER_CONNECTION` (README: Remote host) points `make`, `podman` and `podman compose` at another machine; it is
-  not set by default.
+- `CONTAINER_CONNECTION` (README: Remote host) points `make`, `podman` and `podman compose` at another machine.
+  It is not exported by default, but `.env` (gitignored) sets this machine's deployment values — the connection,
+  `DEPLOY_ADDRESS`, `STRATA_BIND_ADDRESS`, `HIP_ARCHITECTURES` — and `make` reads that file (`-include .env`, with
+  `MAKEFLAGS += -e` so a real environment variable or a `make VAR=...` still wins). The scripts you run by hand read
+  the same file through `scripts/deploy-env.sh`; the container never sees it. To aim at the local Podman instead, run
+  `make VAR=` with the empty value (`make up CONTAINER_CONNECTION=`).

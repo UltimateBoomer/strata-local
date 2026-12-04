@@ -12,6 +12,9 @@ fi
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 driver=$script_dir/podman-secret-driver.sh
+# .env names the Podman this deployment runs on (README: Remote host); make exports it, a run by hand does not.
+. "$script_dir/deploy-env.sh"
+dotenv_container_env "$(dirname "$script_dir")"
 
 # A remote Podman cannot run this host's driver scripts, so decrypt here and store the
 # values with the remote's default driver, replacing them on every run.

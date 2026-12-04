@@ -254,6 +254,37 @@ class PreparationTests(unittest.TestCase):
             self.assertTrue((Path(tmp) / 'pack-ds' / '.complete').exists())
             self.assertFalse((Path(tmp) / 'model').exists() or (Path(tmp) / 'pack').exists())
 
+    def test_a_projector_costs_neither_the_download_nor_the_pack(self):
+        """vision_file is in neither cache identity (no preparation step reads it, and it lands beside the model's own
+        files), so adding a projector to a model that is already downloaded fetches the projector and nothing else:
+        the same model folder, the same pack with its .complete and its prepared tokenizer."""
+        with tempfile.TemporaryDirectory() as tmp:
+            sha = 'a' * 40
+            session = Mock()
+            session.get.return_value.json.return_value = {'sha': sha, 'siblings': [
+                {'rfilename': f, 'lfs': {'size': 3, 'sha256': 'h'}} for f in ('m.gguf', 'mmproj-F16.gguf')]}
+            got = []
+
+            def fetched(session, url, target, size, checksum):
+                # download(), less its checksum: an existing file of the pinned size is reused, not fetched again
+                if target.exists() and target.stat().st_size == size:
+                    return
+                got.append(url.rsplit('/', 1)[1])
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(b'abc')
+            with patch.object(init, 'DATA', Path(tmp)), \
+                    patch.object(init, 'download', side_effect=fetched), patch.object(init, 'tool'):
+                init.initialize({'repository': 'o/m', 'files': ['m.gguf']}, session, '-m')
+                folder, pack = (Path(tmp) / 'model-m').resolve(), (Path(tmp) / 'pack-m').resolve()
+                got.clear()
+                init.initialize({'repository': 'o/m', 'files': ['m.gguf'], 'vision_file': 'mmproj-F16.gguf'},
+                                session, '-m')
+            self.assertEqual((Path(tmp) / 'model-m').resolve(), folder)
+            self.assertEqual((Path(tmp) / 'pack-m').resolve(), pack)
+            self.assertEqual(got, ['mmproj-F16.gguf'])
+            self.assertTrue((folder / 'mmproj-F16.gguf').is_file())
+            self.assertTrue((pack / '.complete').is_file())
+
     def test_tools_may_be_in_subfolders_but_not_outside(self):
         with tempfile.TemporaryDirectory() as tmp:
             with patch.object(init, 'tool') as tool:
@@ -308,6 +339,11 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual(server['tokenizer'], '/data/pack-inkling/tokenizer')
         self.assertIn('{pack}', model['prepare'][0])
         self.assertEqual(init.config_path('model', 'inkling'), Path('/config/model-inkling.json'))
+        # its picture reader reads Unsloth's projector from the same folder, downloaded as vision_file
+        mmproj = Path(server['vision']['mmproj'])
+        self.assertEqual(mmproj.parent, Path('/data/model-inkling'))
+        self.assertEqual(mmproj.name, model['vision_file'])
+        self.assertIn(mmproj.name, names)
 
     def test_rename(self):
         cfg = {'files': ['dir/a.gguf_file', 'b.gguf'], 'rename': {'dir/a.gguf_file': 'a.gguf'}}

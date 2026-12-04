@@ -1,11 +1,16 @@
 import json
 from pathlib import Path
+import importlib.util
 import sys
 import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).parents[1] / 'scripts'))
 import run_configs  # noqa: E402
+
+spec = importlib.util.spec_from_file_location('model_init', Path(__file__).parents[1] / 'scripts/model-init.py')
+init = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(init)
 
 CONFIG = Path(__file__).parents[1] / 'config'
 # the fork's engine options and settings that PolyStrata's engine and server do not have
@@ -27,16 +32,46 @@ class RunConfigTests(unittest.TestCase):
             args = configs[q]['args']
             self.assertEqual(args[args.index('--pack') + 1], f'/data/pack-{q}')
             self.assertIn('--max-context', args)
+            # the Strata engine reads pictures only when started with --vision (engine.vision)
+            self.assertIn('--vision', args)
             self.assertEqual(configs[q]['env']['STRATA_GFX11_WMMA_DEFAULTS'], '0')
             self.assertEqual(configs[q]['aliases'], [q])
             self.assertEqual(configs[q]['exe'], '/opt/strata/engine/strata')
         ink = configs['inkling']
         self.assertEqual(ink['exe'], '/opt/strata/engine/strata-poly')
-        # none of the Qwen engine's switches: its own hipBLASLt table, and rocBLAS's hipBLASLt backend
+        # none of the Qwen engine's switches: its own hipBLASLt table, and rocBLAS's hipBLASLt backend; and its GPU
+        # doorbell off, which wrote 2-5% slower on pc26 than routing on the host (README: Inkling 2 Mini)
         self.assertEqual(ink['env'], {'STRATA_HIPBLASLT_TUNING': '/config/gfx1101-hipblaslt-100000-inkling.txt',
-                                      'ROCBLAS_USE_HIPBLASLT': '1'})
-        self.assertNotIn('vision', ink)
+                                      'STRATA_POLY_BELL': '0', 'ROCBLAS_USE_HIPBLASLT': '1'})
         self.assertIn('--kv-whole', ink['args'])
+
+    def test_pictures(self):
+        """Every model serves pictures through strata-vision, the CPU reader: strata-vision-hip has not run on an
+        RDNA3 card, and the picture tower of PolyStrata's own needs CUDA or Metal. The Qwen engine is started with
+        --vision for them; strata-poly has no such option and refuses it (its args end 2), reading a prompt's
+        pictures whenever a request has them."""
+        configs, _ = run_configs.build(CONFIG)
+        for name, cfg in configs.items():
+            vision = cfg['vision']
+            self.assertEqual(vision['exe'], '/opt/strata/engine/strata-vision', name)
+            self.assertFalse(vision['gpu'], name)
+            self.assertEqual(vision['threads'], 8, name)
+            self.assertEqual(vision['max_tokens'], 300, name)   # upstream's CPU setting
+            # the projector and a model to read its vocabulary from (q3 reads q1's, so both are downloaded once),
+            # both in a model folder
+            self.assertTrue(vision['mmproj'].startswith('/data/model-'), name)
+            self.assertTrue(vision['model'].startswith('/data/model-'), name)
+        self.assertNotIn('--vision', configs['inkling']['args'])
+
+    def test_the_projectors_are_downloaded(self):
+        """The projector a model's picture reader names is one the initializer downloads: it is named by that model's
+        config/model-<name>.json, as vision_file or a sources entry, and lands in the folder the run config reads it
+        from (/data/model-<name>/<file>; q3 reads the q1 folder)."""
+        configs, _ = run_configs.build(CONFIG)
+        for name, cfg in configs.items():
+            mmproj = Path(cfg['vision']['mmproj'])
+            model = json.loads((CONFIG / f'model-{mmproj.parts[2].removeprefix("model-")}.json').read_text())
+            self.assertIn(mmproj.name, [init.local_name(model, f) for f in init.model_files(model)], name)
 
     def test_merge(self):
         common = {'backend': 'hip', 'models': {}, 'switch_on_request': True, 'cwd': '/w'}

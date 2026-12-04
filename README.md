@@ -25,7 +25,9 @@ one a request names ([Switching models](#switching-models)).
 - 32 GB RAM or more, 16 GB VRAM and **at least 200 GB free SSD space**, plus
   space for the ROCm build image. The Qwen GGUFs total about 152 GB (UD-IQ1_M
   68.0 GB, UD-IQ3_XXS 83.6 GB) and Inkling 2 Mini's 17.6 GB; MTP needs downloaded
-  and prepared copies.
+  and prepared copies. The picture projectors add 1.6 GB: Qwen's
+  `mmproj-Qwen3.8-Flash-Next-BF16.gguf` (0.91 GB, read by q1 and q3 alike) and
+  Inkling 2 Mini's `mmproj-F16.gguf` (0.64 GB).
 - Outbound GitHub/Hugging Face/package registry access. No Strata or ROCm host installation is required.
 - A host hard memlock limit that permits unlimited locking. Rootless Podman
   cannot raise a host hard limit; check `ulimit -Hl` if container creation fails.
@@ -90,7 +92,7 @@ make down
 ```
 
 Use your stored API key as a Bearer token and request model `q1`
-(`qwen3.8-flash-next-unsloth-ud-iq1_m`), `q3` or `inkling`. `/v1/models` lists all three.
+(`qwen3.8-flash-next-ud-iq1_m`), `q3` or `inkling`. `/v1/models` lists all three.
 `make down` preserves the model volume and credentials.
 
 ### Switching models
@@ -100,7 +102,7 @@ One server holds three models and loads the one a request names (PolyStrata's
 
 | request `model` | model | engine | files |
 |---|---|---|---|
-| `q1`, `qwen3.8-flash-next-unsloth-ud-iq1_m` | Qwen3.8-Flash-Next, Unsloth UD-IQ1_M (Dynamic V3.1) | `strata` | `config/{model,server}-q1.json` |
+| `q1`, `qwen3.8-flash-next-ud-iq1_m` | Qwen3.8-Flash-Next, Unsloth UD-IQ1_M (Dynamic V3.1) | `strata` | `config/{model,server}-q1.json` |
 | `q3`, `qwen3.8-flash-next-ud-iq3_xxs` | Qwen3.8-Flash-Next, Unsloth UD-IQ3_XXS (Dynamic V3.1) | `strata` | `config/{model,server}-q3.json` |
 | `inkling`, `inkling-2-mini-ud-q4_k_xl` | Inkling 2 Mini, Unsloth UD-Q4_K_XL | `strata-poly` | `config/{model,server}-inkling.json` |
 
@@ -188,7 +190,12 @@ the caches). The larger the context, the fewer experts stay on the card. Reading
 an 8,000-token prompt at 200K: 445 tokens/s with the engine's 1,024 tokens at a
 time, 534 with `--prompt-batch 2048` (writing 49.0 and 48.6 tokens/s); 4096, a
 larger staging buffer (`--stage-mib 4096`) and `--lock-experts` read no faster. Pictures
-are off: PolyStrata's picture tower is a CUDA program. Inkling 2 Mini thinks
+are on: `strata-vision`, the CPU picture reader, has had Inkling 2 Mini's tower
+(`inkling2v`) since PolyStrata 0.2.16, and it reads Unsloth's `mmproj-F16.gguf` (0.64 GB,
+the file PolyStrata's setup names, a `vision_file` in `config/model-inkling.json`);
+`strata-poly` needs no option for them, it takes a prompt's pictures whenever a request
+brings them. The GPU reader is off: `strata-vision-hip` has not run on an RDNA3 card, and
+PolyStrata's own tower for the picture needs CUDA or Metal. Inkling 2 Mini thinks
 before it answers unless the request sets `reasoning_effort` to `none`, so give
 it room in `max_tokens`. The engine writes the experts it used to
 `/data/pack-inkling/expert-profile.txt` and caches those first on the next start.
@@ -245,8 +252,9 @@ again after changing them, then restart. A restart makes a fresh container, so i
 (`strata-local_strata-data`) and port as `make up`: stop it before `make up`, `make calibrate`, `make tune` or a build.
 The model initializer is not part of the unit (it asks Hugging Face on every run), so a start at boot serves the models
 already prepared. Systemd cannot `enable` or `disable` a generated unit; to stop it starting at boot, run
-`make quadlet-uninstall`, which stops the server and removes the unit (the volumes, image and credentials stay). `make quadlet` refuses to run with `CONTAINER_CONNECTION` set:
-the unit has to be installed on the remote host itself.
+`make quadlet-uninstall`, which stops the server and removes the unit (the volumes, image and credentials stay). `make quadlet` refuses to run with `CONTAINER_CONNECTION` set — which `.env` may set for you,
+so clear it with `make quadlet CONTAINER_CONNECTION=`: the unit has to be installed on the
+remote host itself.
 
 The unit asks for an unlimited memlock limit, which rootless Podman lowers to your user manager's hard limit. Check
 it with `systemctl show user@$(id -u).service -p LimitMEMLOCK`, and raise it as described for the service user below.
@@ -264,6 +272,31 @@ export CONTAINER_CONNECTION=pc26
 STRATA_BIND_ADDRESS=0.0.0.0 HIP_ARCHITECTURES=gfx1101 make up
 make logs
 ```
+
+Those settings, and the rest of what differs between machines, can live in `.env` instead
+(gitignored, and never copied into the image), which is how this checkout names its host. One
+plain `NAME=value` per line — make reads it, so no quoting and no shell expansion (a `#` may
+only start a line):
+
+```sh
+# the Podman to deploy to (README above), or its socket URL outright:
+CONTAINER_CONNECTION=pc26
+# CONTAINER_HOST=ssh://podman-svc@192.168.0.66/run/user/962/podman/podman.sock
+# where the server answers, which scripts/bench.py asks by default:
+DEPLOY_ADDRESS=192.168.0.66
+# publish on the LAN, and build for this card:
+STRATA_BIND_ADDRESS=0.0.0.0
+HIP_ARCHITECTURES=gfx1101
+```
+
+`make up` then deploys there with no arguments, as `podman compose` reads the same file for
+`compose.yaml` and `scripts/deploy-env.sh` reads it for the scripts you run by hand. The
+environment always beats `.env` (the Makefile sets `MAKEFLAGS += -e`) — so an
+`export CONTAINER_CONNECTION` left over in your shell wins over the file — and
+`make VAR=...` beats both. The Podman transport is a unit: `make secrets`, `make config` and
+`make pull-config` all take it from the file, so to aim one of them elsewhere clear the name
+the file set, `make config CONTAINER_CONNECTION= CONTAINER_HOST=ssh://...`. The container
+itself never reads `.env`.
 
 Builds upload the Strata checkout (`STRATA_SRC`, its working tree) and this
 directory as the build contexts and compile on the remote host, so set `HIP_ARCHITECTURES` for its GPU. `make up` also imports `config/`
@@ -292,23 +325,29 @@ as `podman-svc` (UID 962 here):
 
 ### Images
 
-Vision is enabled by default. The image includes `strata-vision` compiled for
-the CPU, and the initializer downloads the matching BF16 projector from the
-same pinned original-model repository revision, verifying its size and SHA-256. This
-adds roughly 1 GB of model storage and CPU encoder memory. The language model
-still uses HIP; image encoding does not consume GPU VRAM.
+Vision is enabled by default for all three models. The image includes `strata-vision`, Strata's
+own picture reader, compiled for the CPU: PolyStrata's tower for the picture is a CUDA (or
+Metal) program, and the HIP build of Strata's, `strata-vision-hip`, has not run on an RDNA3
+card. The language model
+still uses HIP; image encoding does not consume GPU VRAM. Each model names the projector of
+its own tower under `vision.mmproj` in its `config/server-<name>.json`, and the initializer
+downloads that file with the model, verifying its size and SHA-256: from another pinned
+repository for the Qwen models (`sources` in `config/model-q1.json`; q3 names q1's copy), and
+from the model's own repository for Inkling 2 Mini (`vision_file` in
+`config/model-inkling.json`). This adds 1.6 GB of model storage and CPU encoder memory.
 
 Send images through OpenAI-style `image_url` inputs (data URLs or remote URLs),
 or Anthropic image blocks. For Pi, set the model's `input` to
 `["text", "image"]`. Images are encoded once and cached for reuse during the
 server session. CPU encoding adds latency on the first use of an image.
 
-In the Qwen models' files, `vision.threads` controls encoder threads (default 8); `vision.max_tokens`
+`vision.threads` controls encoder threads (default 8); `vision.max_tokens`
 controls image resolution through its token budget (default 300, matching
 upstream's CPU setting). Increase the image budget if small text or fine detail
-is lost, at the cost of CPU time and context usage. For text-only serving, remove the `vision` object and `engine.vision`.
-Optionally remove the projector's `sources` entry from `config/model-q1.json` to skip
-its download. Re-run `make up` after changing these settings.
+is lost, at the cost of CPU time and context usage. For text-only serving, remove the `vision` object
+(and `engine.vision` from the Qwen files, whose engine reads that section itself). Drop the
+projector's `sources` or `vision_file` entry to skip its download. Re-run `make up`
+after changing these settings.
 
 ### Text generation
 
@@ -389,8 +428,10 @@ For example, downloading a single GGUF needs only:
 
 `revision` defaults to `main`; branches and tags are resolved to a commit before
 any downloads. Pin a commit for reproducible starts. `files` explicitly selects
-all required shards; optional `vision_file` selects any matching projector.
-Files require Hugging Face LFS size and SHA-256 metadata. They are stored by
+all required shards. `vision_file` names the picture projector held in this same repository,
+downloaded beside the model (`sources` is the alternative, for a projector or a drafter that
+lives in another repository). Files require Hugging Face LFS size and SHA-256 metadata.
+They are stored by
 basename under the model's `/data/model-<name>`, so selected filenames must have unique basenames.
 The manifest preserves the resolved repository metadata.
 
@@ -406,7 +447,9 @@ the initializer only downloads files and creates an empty pack directory.
 The supplied Qwen configurations explicitly pack each model, prepare its
 MTP artifacts under `/data/pack-<name>/mtp/rt`, and copy its expert profile. Change
 or remove those steps when switching models. Changing preparation configuration
-creates a fresh pack directory while reusing downloaded model files. Download
+creates a fresh pack directory while reusing downloaded model files. A `vision_file` changes
+neither identity: no preparation step reads it, so adding a projector to a downloaded model
+fetches that file alone. Download
 directories depend only on repository, resolved revision, and the shard list.
 Files from older cache directories with matching manifest checksums are reused
 through hard links; full verification remains opt-in for existing files.

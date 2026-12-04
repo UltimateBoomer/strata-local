@@ -2,7 +2,8 @@
   "network": {
     "allowedDomains": [
       "pi.dev",
-      "raw.githubusercontent.com"
+      "raw.githubusercontent.com",
+      "huggingface.co"
     ]
   }
 }

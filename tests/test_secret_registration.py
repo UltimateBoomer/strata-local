@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -9,6 +10,14 @@ def stub(root, name, body):
     file = root / name
     file.write_text('#!/bin/sh\n' + body + '\n')
     file.chmod(0o755)
+
+
+def scripts(root):
+    """scripts/ copied into a repository of its own under `root`, whose parent has no .env unless the test writes one:
+    the checkout the tests run in may name another machine there (README: Remote host)."""
+    target = root / 'repo' / 'scripts'
+    shutil.copytree(Path(__file__).parents[1] / 'scripts', target)
+    return target
 
 
 def environment(root):
@@ -21,9 +30,9 @@ def environment(root):
 
 class SecretRegistrationTests(unittest.TestCase):
     def test_repeated_registration_reuses_ids_without_delete(self):
-        script = Path(__file__).parents[1] / 'scripts/register-podman-secrets.sh'
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            script = scripts(root) / 'register-podman-secrets.sh'
             credentials = root / 'config/strata-local/credentials'
             credentials.mkdir(parents=True)
             (credentials / 'strata_api_key.cred').write_text('encrypted\n')
@@ -47,9 +56,9 @@ cat "$TEST_STATE/$name"''')
                              ['strata-local-api-key', 'strata-local-hf-token'])
 
     def test_remote_stores_values_with_default_driver(self):
-        script = Path(__file__).parents[1] / 'scripts/register-podman-secrets.sh'
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            script = scripts(root) / 'register-podman-secrets.sh'
             credentials = root / 'config/strata-local/credentials'
             credentials.mkdir(parents=True)
             (credentials / 'strata_api_key.cred').write_text('encrypted\n')
@@ -67,10 +76,32 @@ cat > "$TEST_STATE/$4"''')
             # The absent optional token is stored as a newline, which Podman accepts.
             self.assertEqual((root / 'strata-local-hf-token').read_text(), '\n')
 
-    def test_missing_key_fails_before_podman_changes(self):
-        script = Path(__file__).parents[1] / 'scripts/register-podman-secrets.sh'
+    def test_dotenv_names_the_remote_podman(self):
+        """A script run by hand reads the deployment's .env, as make does: CONTAINER_CONNECTION there selects the
+        remote path, and one in the environment still wins over it."""
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            script = scripts(root) / 'register-podman-secrets.sh'
+            (root / 'repo' / '.env').write_text('CONTAINER_CONNECTION=from-dotenv\n')
+            credentials = root / 'config/strata-local/credentials'
+            credentials.mkdir(parents=True)
+            (credentials / 'strata_api_key.cred').write_text('encrypted\n')
+            stub(root, 'systemd-creds', 'exit 0')
+            stub(root, 'varlinkctl', 'printf %s \'{"data": "dGVzdC1rZXk="}\'')
+            env = environment(root)
+            stub(root, 'podman', '''set -eu
+printf '%s,%s\n' "${CONTAINER_CONNECTION:-}" "${CONTAINER_HOST:-}" >> "$TEST_STATE/connections"
+cat >/dev/null''')
+            for expected, extra in (('from-dotenv,', {}), ('from-environment,', {'CONTAINER_CONNECTION': 'from-environment'})):
+                with self.subTest(expected=expected):
+                    (root / 'connections').unlink(missing_ok=True)
+                    subprocess.run([str(script)], env=dict(env, **extra), check=True, capture_output=True)
+                    self.assertEqual((root / 'connections').read_text().splitlines(), [expected] * 2)
+
+    def test_missing_key_fails_before_podman_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = scripts(root) / 'register-podman-secrets.sh'
             stub(root, 'systemd-creds', 'exit 0')
             stub(root, 'varlinkctl', 'touch "$TEST_STATE/decrypted"')
             stub(root, 'podman', 'touch "$TEST_STATE/called"')

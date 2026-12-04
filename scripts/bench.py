@@ -10,10 +10,31 @@ from pathlib import Path
 import requests
 
 
+def dotenv(name, default=None):
+    """One value of the deployment's .env (gitignored, not in the image): make reads it with `-include .env`, this
+    script run by hand does not. The environment wins, as it does for make; plain NAME=value lines."""
+    value = os.environ.get(name)
+    if value:
+        return value
+    file = Path(__file__).parents[1] / '.env'
+    try:
+        lines = file.read_text().splitlines()
+    except OSError:
+        return default
+    for line in lines:
+        key, _, given = line.partition('=')
+        if key.strip() == name and given.strip().strip('\'"'):
+            return given.strip().strip('\'"')
+    return default
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--url", default="http://127.0.0.1:9931")
+    parser.add_argument("--url", default='http://{}:{}'.format(dotenv('DEPLOY_ADDRESS', '127.0.0.1'),
+                                                                dotenv('STRATA_PORT', '9931')))
     parser.add_argument('--label', default='baseline')
+    parser.add_argument('--model', default=None,
+                        help='the model to ask for; the served one, else the first of config/server.json\'s')
     parser.add_argument('--repeats', type=int, default=3)
     parser.add_argument('--max-tokens', type=int, default=128)
     args = parser.parse_args()
@@ -30,6 +51,9 @@ def main():
     if not key:
         raise SystemExit('No API key found')
     cfg = json.loads((Path(__file__).parents[1] / 'config/server.json').read_text())
+    model = args.model or cfg.get('model_name') or next(iter(cfg.get('models') or ()), None)
+    if not model:
+        parser.error('config/server.json names no model of its own; pass --model')
     rows = []
     with requests.Session() as session:
         session.headers['Authorization'] = f'Bearer {key}'
@@ -44,7 +68,7 @@ def main():
                 first = None
                 usage = None
                 with session.post(args.url + '/v1/chat/completions', json={
-                    'model': cfg['model_name'],
+                    'model': model,
                     'messages': [{'role': 'user', 'content': prompt}],
                     'temperature': 0, 'max_tokens': args.max_tokens,
                     'stream': True, 'stream_options': {'include_usage': True},
@@ -70,7 +94,7 @@ def main():
                 rows.append({'workload': kind, 'repeat': repeat + 1,
                              'wall_seconds': elapsed, 'first_token_seconds': first,
                              'usage': usage})
-    print(json.dumps({'label': args.label, 'server_config': cfg,
+    print(json.dumps({'label': args.label, 'model': model, 'server_config': cfg,
                       'max_tokens': args.max_tokens, 'runs': rows}, indent=2))
 
 
