@@ -105,6 +105,7 @@ One server holds four models and loads the one a request names (PolyStrata's
 | `q1`, `qwen3.8-flash-next-ud-iq1_m` | Qwen3.8-Flash-Next, Unsloth UD-IQ1_M (Dynamic V3.1) | `strata` | `config/{model,server}-q1.json` |
 | `q3`, `qwen3.8-flash-next-ud-iq3_xxs` | Qwen3.8-Flash-Next, Unsloth UD-IQ3_XXS (Dynamic V3.1) | `strata` | `config/{model,server}-q3.json` |
 | `q4`, `qwen4-35b-a3b-ud-iq2_m` | Qwen4-35B-A3B, Unsloth UD-IQ2_M (2026-12-04) | `strata-q4-lite` | `config/{model,server}-qwen4.json` |
+| `q4xl`, `qwen4-35b-a3b-ud-q4_k_xl` | Qwen4-35B-A3B, Unsloth UD-Q4_K_XL (same revision) | `strata-q4-lite` | `config/{model,server}-q4xl.json` |
 | `inkling`, `inkling-2-mini-ud-q4_k_xl` | Inkling 2 Mini, Unsloth UD-Q4_K_XL | `strata-poly` | `config/{model,server}-inkling.json` |
 
 ```sh
@@ -145,6 +146,7 @@ through the API, one request at a time, the model's own sampling and thinking:
 | q3 (UD-IQ3_XXS) | 16-17 tokens/s | about 940 tokens/s |
 | inkling (UD-Q4_K_XL, 200K context) | 47-49 tokens/s | about 490-530 tokens/s; 775 with its hipBLASLt table (9K, one request) |
 | q4 (UD-IQ2_M, 128K context) | 82 tokens/s (one request, no drafter) | about 1,100 tokens/s (2.5K), 950 (6K) |
+| q4xl (UD-Q4_K_XL, 128K context) | 85 tokens/s | about 1,250 tokens/s (6K); 85K prompt in 67 s |
 
 With PolyStrata 0.2.20-poly.4-hotfix merged (the fork's `9d7d9e2b`, same day, one
 request each, longer prompts): inkling wrote 42-50 tokens/s and read a 36,813-token
@@ -271,6 +273,14 @@ supports 1M - raise `max_context` if the expert cache can spare the KV. Its
 hipBLASLt table is not calibrated yet: add `scripts/hipblaslt-shapes/q4.txt` and
 `make tune` to make one, then point `engine_env.hipblaslt_tuning` at
 `config/<arch>-hipblaslt-<version>-q4.txt`.
+
+`q4xl` is the same model at Unsloth's UD-Q4_K_XL (36.2 GB, two shards, `config/model-q4xl.json`),
+on the same engine: its n-gram table is IQ4_NL (which the PLE reader takes) and its fused
+projections are Q8_0, so it needs no engine change, only its own pack and config. It writes about as
+fast as `q4` and reads prompts faster (Q4_K's kernels are quicker per byte than IQ2's), at the cost of
+10 GB more download and about 10 GB more of the SSD streaming the experts that neither the card nor
+RAM holds. Its second shard and the projector are the same files as `q4`'s, so `make init` links them
+instead of downloading them again.
 
 ### As a systemd service (Quadlet)
 
