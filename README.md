@@ -165,7 +165,7 @@ and read 732-793 and 1,200 (41K). Each answered 17 × 23 and found the code.
 
 Thinking Machines' Inkling 2 Mini runs on PolyStrata's own engine, `strata-poly`,
 which the image builds next to `strata`. Its HIP build is our fork's `inkling-amd`
-branch: upstream PolyStrata 0.2.20-poly.5, which runs Inkling 2 Mini on RDNA3
+branch: upstream PolyStrata 0.2.20-poly.11, which runs Inkling 2 Mini on RDNA3
 and RDNA4 since 0.2.20-poly.2 and has its own fixes for the two ROCm 7.0 faults the
 branch carried before (it did not compile, then faulted on the GPU at the first
 token), plus the hipBLASLt table for its prompt products ([below](#hipblaslt-tuning)). The model is Unsloth's UD-Q4_K_XL
