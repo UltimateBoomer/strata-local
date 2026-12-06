@@ -267,9 +267,11 @@ Three things this model's file does differently, all handled by the fork's
 the shipped one is Flash-Next's 48×512, so the model's prepare step writes a
 neutral 40×256 profile into its pack (`tools/make_profile.py --no-base --n-layer 40
 --n-expert 256`). A native (IQ) pack also requires a verify window, so the run
-config passes `--spec 2` even with no drafter. The context starts at 128K
-(`"max_context": 131072`; a 85K-token prompt was measured at 78 s), and the model
-supports 1M - raise `max_context` if the expert cache can spare the KV. Its
+config passes `--spec 2` even with no drafter. The context is 200K for both
+variants (`"max_context": 200000`; a 85K-token prompt was measured at 78 s), and
+the model supports 1M - raise `max_context` if the expert cache can spare the KV
+(at `--kv int8` one token costs 11.8 KB of the caches, ~1.45 GiB at 128K, 2.2 GiB
+at 200K). Its
 hipBLASLt table is not calibrated yet: add `scripts/hipblaslt-shapes/q4.txt` and
 `make tune` to make one, then point `engine_env.hipblaslt_tuning` at
 `config/<arch>-hipblaslt-<version>-q4.txt`.
