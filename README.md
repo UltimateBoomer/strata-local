@@ -97,7 +97,7 @@ Use your stored API key as a Bearer token and request model `q1`
 
 ### Switching models
 
-One server holds four models and loads the one a request names (PolyStrata's
+One server holds five models and loads the one a request names (PolyStrata's
 `"switch_on_request"`, its `docs/BACKENDS.md`, "Changing the model"):
 
 | request `model` | model | engine | files |
@@ -106,6 +106,7 @@ One server holds four models and loads the one a request names (PolyStrata's
 | `q3`, `qwen3.8-flash-next-ud-iq3_xxs` | Qwen3.8-Flash-Next, Unsloth UD-IQ3_XXS (Dynamic V3.1) | `strata` | `config/{model,server}-q3.json` |
 | `q4`, `qwen4-35b-a3b-ud-iq2_m` | Qwen4-35B-A3B, Unsloth UD-IQ2_M (2026-12-04) | `strata-q4-lite` | `config/{model,server}-qwen4.json` |
 | `q4xl`, `qwen4-35b-a3b-ud-q4_k_xl` | Qwen4-35B-A3B, Unsloth UD-Q4_K_XL (same revision) | `strata-q4-lite` | `config/{model,server}-q4xl.json` |
+| `q8xl`, `qwen4-35b-a3b-ud-q8_k_xl` | Qwen4-35B-A3B, Unsloth UD-Q8_K_XL (same revision) | `strata-poly` | `config/{model,server}-q8xl.json` |
 | `inkling`, `inkling-2-mini-ud-q4_k_xl` | Inkling 2 Mini, Unsloth UD-Q4_K_XL | `strata-poly` | `config/{model,server}-inkling.json` |
 
 ```sh
@@ -267,11 +268,11 @@ Three things this model's file does differently, all handled by the fork's
 the shipped one is Flash-Next's 48×512, so the model's prepare step writes a
 neutral 40×256 profile into its pack (`tools/make_profile.py --no-base --n-layer 40
 --n-expert 256`). A native (IQ) pack also requires a verify window, so the run
-config passes `--spec 2` even with no drafter. The context is 200K for both
-variants (`"max_context": 200000`; a 85K-token prompt was measured at 78 s), and
-the model supports 1M - raise `max_context` if the expert cache can spare the KV
-(at `--kv int8` one token costs 11.8 KB of the caches, ~1.45 GiB at 128K, 2.2 GiB
-at 200K). Its
+config passes `--spec 2` even with no drafter. The context is 256K for all three
+variants (`"max_context": 262144`; a 85K-token prompt was measured at 78 s and a
+167K-token one at 134 s), and the model supports 1M - raise `max_context` if the
+expert cache can spare the KV (at `--kv int8` one token costs 11.8 KB of the
+caches: 1.45 GiB at 128K, 2.32 GiB at 200K, 3.0 GiB at 256K). Its
 hipBLASLt table is not calibrated yet: add `scripts/hipblaslt-shapes/q4.txt` and
 `make tune` to make one, then point `engine_env.hipblaslt_tuning` at
 `config/<arch>-hipblaslt-<version>-q4.txt`.
@@ -283,6 +284,20 @@ fast as `q4` and reads prompts faster (Q4_K's kernels are quicker per byte than 
 10 GB more download and about 10 GB more of the SSD streaming the experts that neither the card nor
 RAM holds. Its second shard and the projector are the same files as `q4`'s, so `make init` links them
 instead of downloading them again.
+
+`q8xl` is the same model again at Unsloth's UD-Q8_K_XL (62.3 GB, two shards,
+`config/model-q8xl.json`), and it is the one that does *not* run on
+`strata-q4-lite`: at this quantization Unsloth leaves the fused
+`attn_qkv_gate` projections BF16 (the Q4/IQ sizes quantize them Q8_0), and
+`tools/iq_pack.py` splits a fused projection only when it is quantized - "is
+BF16: a fused projection must be quantized" - so there is no native pack for it.
+It runs on `strata-poly` instead, which reads the two shards as they are (no
+pack: the model's prepare step writes only its tokenizer into
+`/data/pack-q8xl`), with `--kv q8_0` at the same 256K. Measured on pc26: 14
+tokens/s decode at a short context, and 103 tokens/s prefill with 2.9 tokens/s
+after a 20K prompt - the 62 GB file is twice the container's RAM, so nearly
+every expert is read from the SSD (expert cache 66-79 % hit, 6.1 GiB of VRAM and
+22 GiB of RAM). It is the quality pick of the three, not the fast one.
 
 ### As a systemd service (Quadlet)
 

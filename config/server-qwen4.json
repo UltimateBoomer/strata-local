@@ -33,7 +33,7 @@
     "prompt_cache": 2,
     "spec": 2,
     "resident_experts": true,
-    "max_context": 200000,
+    "max_context": 262144,
     "kv": "int8",
     "pool_workers": 0,
     "pcie_frac": 0.15,
