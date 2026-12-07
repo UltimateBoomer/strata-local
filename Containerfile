@@ -3,10 +3,11 @@ FROM $ROCM_IMAGE
 
 # The PolyStrata checkout (our fork of simplexai-labs/PolyStrata, its inkling-amd branch: upstream 0.2.20-poly.11
 # and a hipBLASLt table for Inkling 2 Mini's prompt products), which is upstream Strata 0.2.20 plus PolyStrata's own
-# engine, strata-poly, and its server: Qwen3.8-Flash-Next on Strata's engine (strata), Inkling 2 Mini on strata-poly,
-# one server that switches between them on request.  strata-q4-lite is the same engine built for Qwen4-35B-A3B's shape
-# (the Qwen4 family's fused same-input projections, its in-file MTP block read as a trunk of 40 layers, and the qwen4
-# pre-tokenizer name are that branch's `feat/qwen4-a3b`).
+# engine, strata-poly, and its server: Qwen3.8-Flash-Next on Strata's engine (strata), Inkling 2 Mini and all three
+# Qwen4-35B-A3B quants on strata-poly, one server that switches between them on request.  strata-q4-lite is the same
+# engine built for Qwen4-35B-A3B's shape (the Qwen4 family's fused same-input projections, its in-file MTP block read as
+# a trunk of 40 layers, and the qwen4 pre-tokenizer name are that branch's `feat/qwen4-a3b`); no run config names it
+# since q4/q4xl moved to strata-poly on 2026-12-06, and it stays only until that has run for a while.
 ARG HIP_ARCHITECTURES=gfx1101
 ARG BUILD_JOBS=8
 # The BLAS development packages the base image lacks; ROCm 10's -full images already carry them (as amdrocm-*).
@@ -54,8 +55,9 @@ RUN cmake -S engine -B build-hip -DCMAKE_BUILD_TYPE=Release \
     && rm -rf build-hip
 # The same engine compiled for Qwen4-35B-A3B's shape: a model shape is compiled in (cmake/strata_geometry.cmake), so a
 # Qwen4 file of another shape needs a binary of its own.  q4_lite is include/strata/core/geometries/q4_lite.hpp's shape
-# (hidden 2048, 40 layers, 16:2 heads, 32 GDN value heads, 256 experts top-8, ff 512, hc low rank 256); the run config
-# of that model names this binary (config/server-qwen4.json "exe").
+# (hidden 2048, 40 layers, 16:2 heads, 32 GDN value heads, 256 experts top-8, ff 512, hc low rank 256).  It served
+# `q4`/`q4xl` until 2026-12-06; strata-poly (which reads any shape) serves them now, so nothing names this binary any
+# more: kept for the switch back, and to drop together with the q4_lite geometry, its packs and the fork's qwen4 port.
 RUN cmake -S engine -B build-q4 -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_PREFIX_PATH=/opt/rocm \
     -DSTRATA_ENABLE_HIP=ON -DSTRATA_ENABLE_CUDA=OFF \

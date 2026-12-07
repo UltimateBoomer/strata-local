@@ -21,7 +21,7 @@ class RunConfigTests(unittest.TestCase):
     def test_checked_in_models(self):
         configs, first = run_configs.build(CONFIG)
         self.assertEqual(first, 'q1')
-        self.assertEqual(set(configs), {'q1', 'q3', 'inkling'})
+        self.assertEqual(set(configs), {'q1', 'q3', 'q4', 'q4xl', 'q8xl', 'inkling'})
         for name, cfg in configs.items():
             self.assertTrue(cfg['switch_on_request'], name)
             self.assertIsInstance(cfg['args'], list, name)
@@ -44,6 +44,24 @@ class RunConfigTests(unittest.TestCase):
         self.assertEqual(ink['env'], {'STRATA_HIPBLASLT_TUNING': '/config/gfx1101-hipblaslt-100000-inkling.txt',
                                       'STRATA_POLY_BELL': '0', 'ROCBLAS_USE_HIPBLASLT': '1'})
         self.assertIn('--kv-whole', ink['args'])
+        # the Qwen4 quants: PolyStrata's engine reads the GGUF shards as they are (no pack, no engine built for the
+        # model's shape), with the only cheap cache it takes for qwen4exp, its own expert profile format, and no
+        # --vision (strata-poly has no such option; it takes a request's pictures from strata-vision instead)
+        for q in ('q4', 'q4xl', 'q8xl'):
+            args = configs[q]['args']
+            self.assertEqual(configs[q]['exe'], '/opt/strata/engine/strata-poly', q)
+            self.assertNotIn('--vision', args, q)
+            self.assertEqual(args[args.index('--kv') + 1], 'q8_0', q)
+            self.assertEqual(args[args.index('--max-context') + 1], '262144', q)
+            self.assertTrue(args[args.index('--model') + 1].endswith('-00001-of-00002.gguf'), q)
+            self.assertNotIn('--pack', args, q)
+            # "drafting": "off" -- the server starts strata-poly with --no-draft; the in-file MTP head is not
+            # drafted with (suffix drafting, which needs no drafter, still applies)
+            self.assertEqual(configs[q]['drafting'], 'off', q)
+            # strata-poly's own profile format, written back after answers: never the pack's STRP expert-profile.bin
+            if q != 'q8xl':
+                self.assertEqual(args[args.index('--expert-profile') + 1],
+                                 {'q4': '/data/pack-qwen4', 'q4xl': '/data/pack-q4xl'}[q] + '/expert-profile.poly.bin', q)
 
     def test_pictures(self):
         """Every model serves pictures through strata-vision, the CPU reader: strata-vision-hip has not run on an
@@ -61,7 +79,8 @@ class RunConfigTests(unittest.TestCase):
             # both in a model folder
             self.assertTrue(vision['mmproj'].startswith('/data/model-'), name)
             self.assertTrue(vision['model'].startswith('/data/model-'), name)
-        self.assertNotIn('--vision', configs['inkling']['args'])
+        for name in ('inkling', 'q4', 'q4xl', 'q8xl'):
+            self.assertNotIn('--vision', configs[name]['args'], name)
 
     def test_the_projectors_are_downloaded(self):
         """The projector a model's picture reader names is one the initializer downloads: it is named by that model's
@@ -118,7 +137,10 @@ class RunConfigTests(unittest.TestCase):
             own = json.loads((CONFIG / file).read_text())
             self.assertLessEqual({'model_name', 'display_name', 'aliases', 'exe', 'tokenizer', 'log', 'sampling', 'engine'},
                                  set(own), name)
-            self.assertEqual(own['tokenizer'], f'/data/pack-{name}/tokenizer', name)
+            # the pack folder a model's preparation writes (q1's is pack-q1, q4's pack-qwen4)
+            self.assertRegex(own['tokenizer'], r'^/data/pack-[a-z0-9]+/tokenizer$', name)
+            if name in ('q1', 'q3'):
+                self.assertEqual(own['tokenizer'], f'/data/pack-{name}/tokenizer', name)
             self.assertNotIn('args', own, name)      # options as "engine" fields
             self.assertFalse(run_configs.SERVER_KEYS & set(own), name)   # server.json's
             if own.get('drafting') == 'dflash2':
@@ -133,13 +155,15 @@ class RunConfigTests(unittest.TestCase):
         self.assertEqual(configs['inkling']['sampling'], {'temperature': 1.0, 'top_p': 1.0, 'top_k': 64, 'min_p': 0.0})
 
     def test_hipblaslt_tables(self):
-        """Every model's STRATA_HIPBLASLT_TUNING is a table in config/ (the volume at /config) that make tune writes from
-        a shape file, and every shape file's table is named by a model: config/<arch>-hipblaslt-<version>-<shapes>.txt."""
+        """A model's STRATA_HIPBLASLT_TUNING is a table in config/ (the volume at /config) that make tune writes from a
+        shape file, and every shape file's table is named by a model: config/<arch>-hipblaslt-<version>-<shapes>.txt.
+        Only the calibrated shapes name one (Inkling 2 Mini; the Qwen4 quants' shapes are not measured yet)."""
         configs, _ = run_configs.build(CONFIG)
         named = {}
         for name, cfg in configs.items():
             path = cfg.get('env', {}).get('STRATA_HIPBLASLT_TUNING')
-            self.assertIsNotNone(path, name)
+            if path is None:
+                continue
             self.assertTrue(path.startswith('/config/'), name)
             table = CONFIG / path.removeprefix('/config/')
             self.assertTrue(table.is_file(), f'{name}: {table}')
@@ -147,6 +171,7 @@ class RunConfigTests(unittest.TestCase):
             named[table.stem.rsplit('-', 1)[1]] = table
         shapes = sorted(p.stem for p in (CONFIG.parent / 'scripts' / 'hipblaslt-shapes').glob('*.txt'))
         self.assertEqual(sorted(named), shapes)
+        self.assertEqual(sorted(named), ['inkling', 'qwen'])   # every shape file a model's tables come from
         for model in shapes:
             lines = [ln for ln in (CONFIG.parent / 'scripts' / 'hipblaslt-shapes' / f'{model}.txt').read_text().splitlines()
                      if ln.strip() and not ln.lstrip().startswith('#')]
