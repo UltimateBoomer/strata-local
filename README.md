@@ -295,11 +295,40 @@ Q4/IQ sizes quantize them Q8_0), and `tools/iq_pack.py` splits a fused projectio
 only when it is quantized - "is BF16: a fused projection must be quantized" - so
 there was no native pack for it even when `q4` and `q4xl` used one. It reads the two
 shards as they are (no pack: the model's prepare step writes only its tokenizer into
-`/data/pack-q8xl`), with `--kv q8_0` at the same 256K. Measured on pc26: 14
-tokens/s decode at a short context, and 103 tokens/s prefill with 2.9 tokens/s
-after a 20K prompt - the 62 GB file is twice the container's RAM, so nearly
-every expert is read from the SSD (expert cache 66-79 % hit, 6.1 GiB of VRAM and
-22 GiB of RAM). It is the quality pick of the three, not the fast one.
+`/data/pack-q8xl`), with `--kv q8_0` at the same 256K and `--prompt-batch 4096` -
+the largest batch `strata-poly` takes ("a prompt batch is 1 to 4096 tokens"; 8192 is
+refused), which reads an 8K-token prompt at 320-450 tokens/s against 92-115 at the
+1024 default. Measured on pc26: 14 tokens/s decode at a short context, and 103
+tokens/s prefill with 2.9 tokens/s after a 20K prompt - the 62 GB file is twice the
+container's RAM, so nearly every expert is read from the SSD (expert cache 66-79 %
+hit). It is the quality pick of the three, not the fast one.
+
+**Why a long session reads slower and slower.** The file is 62.3 GB, the PC has
+30 GB of RAM and the card 15.4 GB of expert cache, and `strata-poly` reads the
+shards through an mmap'd file, so the rest of the model lives in the page cache - a
+prompt's working set does not fit in it. Once the cache is full, every fault evicts
+a page the next batch needs, the SSD's read rate falls from about 1.5 GB/s to 150
+and then 20-40 MB/s, the load average climbs to 10-12 (threads waiting on the disk)
+and the engine's own CPU falls to ~60 %: it is waiting, not computing. The disk is
+not the limit - `dd iflag=direct` reads the same file at 1.6 GB/s - and the first
+prompt of a session is the fast one because the session before left its pages
+cached. Measured on pc26 with 8K-token prompts in one session (the engine's
+`strata serve: prompt … read in N ms`):
+
+| setting | read rate, prompt 1 / 2 / 3 | note |
+| --- | --- | --- |
+| `--prompt-batch 1024` (default) | 146, 45, 31 tok/s | falls the steepest |
+| `--prompt-batch 4096` | 130, 116, 82; then 321 and 453 after a restart | what the config uses |
+| `4096 --lock-experts` | 143-151, one run 646 | 22 GiB page-locked in 80 s at load; the **first request after it stalled 761 s** until the server gave up (503) - not enabled |
+| `4096 --stage-ring 1 --stage-next 1` | 90-147 | no repeatable gain |
+| `4096 --stage-read-mib 8192` | 58, 81, 114 | worse (the wide staging buffer takes the expert cache's VRAM) |
+
+MTP is off for the same reason: with `"drafting": "mtp"` the in-file block accepts
+67-80 % of its guesses, but decode stayed at 23-35 tokens/s against 32-36 without
+it - the expert rows each guessed token reads cost more than the guesses save on a
+model bound by the SSD. Pinning is the cure for the paging, but it needs the first
+request to survive the pinning; on a 30 GB PC the honest answer is that `q8xl` wants
+more RAM (or `q4xl`, at 36 GB).
 
 ### As a systemd service (Quadlet)
 

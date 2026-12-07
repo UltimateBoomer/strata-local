@@ -62,6 +62,11 @@ class RunConfigTests(unittest.TestCase):
             if q != 'q8xl':
                 self.assertEqual(args[args.index('--expert-profile') + 1],
                                  {'q4': '/data/pack-qwen4', 'q4xl': '/data/pack-q4xl'}[q] + '/expert-profile.poly.bin', q)
+        # q8xl streams 62 GB from the SSD: the largest prompt batch poly takes (8192 is refused), and no
+        # --lock-experts -- pinning 22 GiB made the first request after the load stall until the server gave up
+        eighth = configs['q8xl']['args']
+        self.assertEqual(eighth[eighth.index('--prompt-batch') + 1], '4096')
+        self.assertNotIn('--lock-experts', eighth)
 
     def test_pictures(self):
         """Every model serves pictures through strata-vision, the CPU reader: strata-vision-hip has not run on an
