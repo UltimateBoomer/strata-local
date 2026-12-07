@@ -7,7 +7,7 @@
  "exe": "/opt/strata/engine/strata-poly",
  "tokenizer": "/data/pack-q4xl/tokenizer",
  "log": "/data/strata.log",
- "drafting": "off",
+ "drafting": "mtp",
  "sampling": {
   "temperature": 1.0,
   "top_p": 0.95,

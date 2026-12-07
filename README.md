@@ -270,9 +270,17 @@ against 69 for `q4xl`, and read a 17.6K-token prompt in 10.0 and 14.0 s against
 the packs stay in the volume: the switch back is `exe` and the `engine` block in the
 model's config, and both can go once this has run for a while.
 
-Drafting stays off (`"drafting": "off"`, so poly is started with `--no-draft`): the
-MTP block's head has a hyper-connection shape this engine does not draft with.
-Suffix drafting, which needs no drafter, still applies.
+Drafting: `q4` keeps `"drafting": "off"` (poly is started with `--no-draft`, and the
+suffix/lookup drafter, which needs no draft head, still runs); `q4xl` turns the
+in-file MTP block on (`"drafting": "mtp"`). Measured on pc26, four 160-token answers
+each: 61.4 / 79.1 / 101.4 / 97.6 tokens/s with MTP against 60.1 / 63.3 / 73.8 / 88.7
+without (median 88 against 69, the block's guesses accepted 65-79 %), and prefill
+unchanged (1.67-1.93K tokens/s for an 8K prompt). It is the 62 GB `q8xl` that does
+not gain from MTP - there each guessed token's expert reads cost more than the
+guesses save. poly's other draft knobs have nothing left to give here: `--window`
+is capped at 8 tokens and 8 is the default, `--lookup 0` measured worse (median 69)
+and `--lookup 8` no better (median 84) than the default 3, so the config sets only
+`drafting`.
 
 The context is 256K for all three variants (`"max_context": 262144`; an 85K-token
 prompt was measured at 78 s and a 167K-token one at 134 s on the old engine), and

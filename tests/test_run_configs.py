@@ -55,9 +55,10 @@ class RunConfigTests(unittest.TestCase):
             self.assertEqual(args[args.index('--max-context') + 1], '262144', q)
             self.assertTrue(args[args.index('--model') + 1].endswith('-00001-of-00002.gguf'), q)
             self.assertNotIn('--pack', args, q)
-            # "drafting": "off" -- the server starts strata-poly with --no-draft; the in-file MTP head is not
-            # drafted with (suffix drafting, which needs no drafter, still applies)
-            self.assertEqual(configs[q]['drafting'], 'off', q)
+            # "off" starts strata-poly with --no-draft (the suffix drafter still runs); q4xl drafts with the
+            # in-file MTP block, which measured 88 against 69 tokens/s decode on pc26 (q8xl's 62 GB makes the
+            # guesses cost more than they save)
+            self.assertEqual(configs[q]['drafting'], {'q4': 'off', 'q4xl': 'mtp', 'q8xl': 'off'}[q], q)
             # strata-poly's own profile format, written back after answers: never the pack's STRP expert-profile.bin
             if q != 'q8xl':
                 self.assertEqual(args[args.index('--expert-profile') + 1],
