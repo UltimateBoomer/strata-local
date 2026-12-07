@@ -21,7 +21,7 @@ class RunConfigTests(unittest.TestCase):
     def test_checked_in_models(self):
         configs, first = run_configs.build(CONFIG)
         self.assertEqual(first, 'q1')
-        self.assertEqual(set(configs), {'q1', 'q3', 'q4', 'q4xl', 'q8xl', 'inkling'})
+        self.assertEqual(set(configs), {'q1', 'q3', 'q4xl', 'q8xl', 'inkling'})
         for name, cfg in configs.items():
             self.assertTrue(cfg['switch_on_request'], name)
             self.assertIsInstance(cfg['args'], list, name)
@@ -47,7 +47,7 @@ class RunConfigTests(unittest.TestCase):
         # the Qwen4 quants: PolyStrata's engine reads the GGUF shards as they are (no pack, no engine built for the
         # model's shape), with the only cheap cache it takes for qwen4exp, its own expert profile format, and no
         # --vision (strata-poly has no such option; it takes a request's pictures from strata-vision instead)
-        for q in ('q4', 'q4xl', 'q8xl'):
+        for q in ('q4xl', 'q8xl'):
             args = configs[q]['args']
             self.assertEqual(configs[q]['exe'], '/opt/strata/engine/strata-poly', q)
             self.assertNotIn('--vision', args, q)
@@ -58,11 +58,10 @@ class RunConfigTests(unittest.TestCase):
             # "off" starts strata-poly with --no-draft (the suffix drafter still runs); q4xl drafts with the
             # in-file MTP block, which measured 88 against 69 tokens/s decode on pc26 (q8xl's 62 GB makes the
             # guesses cost more than they save)
-            self.assertEqual(configs[q]['drafting'], {'q4': 'off', 'q4xl': 'mtp', 'q8xl': 'off'}[q], q)
+            self.assertEqual(configs[q]['drafting'], {'q4xl': 'mtp', 'q8xl': 'off'}[q], q)
             # strata-poly's own profile format, written back after answers: never the pack's STRP expert-profile.bin
-            if q != 'q8xl':
-                self.assertEqual(args[args.index('--expert-profile') + 1],
-                                 {'q4': '/data/pack-qwen4', 'q4xl': '/data/pack-q4xl'}[q] + '/expert-profile.poly.bin', q)
+            if q == 'q4xl':
+                self.assertEqual(args[args.index('--expert-profile') + 1], '/data/pack-q4xl/expert-profile.poly.bin')
         # q8xl streams 62 GB from the SSD: the largest prompt batch poly takes (8192 is refused), and no
         # --lock-experts -- pinning 22 GiB made the first request after the load stall until the server gave up
         eighth = configs['q8xl']['args']
@@ -85,7 +84,7 @@ class RunConfigTests(unittest.TestCase):
             # both in a model folder
             self.assertTrue(vision['mmproj'].startswith('/data/model-'), name)
             self.assertTrue(vision['model'].startswith('/data/model-'), name)
-        for name in ('inkling', 'q4', 'q4xl', 'q8xl'):
+        for name in ('inkling', 'q4xl', 'q8xl'):
             self.assertNotIn('--vision', configs[name]['args'], name)
 
     def test_the_projectors_are_downloaded(self):
@@ -143,7 +142,7 @@ class RunConfigTests(unittest.TestCase):
             own = json.loads((CONFIG / file).read_text())
             self.assertLessEqual({'model_name', 'display_name', 'aliases', 'exe', 'tokenizer', 'log', 'sampling', 'engine'},
                                  set(own), name)
-            # the pack folder a model's preparation writes (q1's is pack-q1, q4's pack-qwen4)
+            # the pack folder a model's preparation writes (q1's is pack-q1, q4xl's pack-q4xl)
             self.assertRegex(own['tokenizer'], r'^/data/pack-[a-z0-9]+/tokenizer$', name)
             if name in ('q1', 'q3'):
                 self.assertEqual(own['tokenizer'], f'/data/pack-{name}/tokenizer', name)

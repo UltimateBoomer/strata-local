@@ -3,8 +3,9 @@ FROM $ROCM_IMAGE
 
 # The PolyStrata checkout (our fork of simplexai-labs/PolyStrata, its inkling-amd branch: upstream 0.2.20-poly.11
 # and a hipBLASLt table for Inkling 2 Mini's prompt products), which is upstream Strata 0.2.20 plus PolyStrata's own
-# engine, strata-poly, and its server: Qwen3.8-Flash-Next on Strata's engine (strata), Inkling 2 Mini and all three
-# Qwen4-35B-A3B quants on strata-poly, one server that switches between them on request.  strata-q4-lite is the same
+# engine, strata-poly, and its server: Qwen3.8-Flash-Next on Strata's engine (strata), Inkling 2 Mini and the two
+# Qwen4-35B-A3B quants in use (UD-Q4_K_XL, UD-Q8_K_XL) on strata-poly, one server that switches between them on
+# request.  strata-q4-lite is the same
 # engine built for Qwen4-35B-A3B's shape (the Qwen4 family's fused same-input projections, its in-file MTP block read as
 # a trunk of 40 layers, and the qwen4 pre-tokenizer name are that branch's `feat/qwen4-a3b`); no run config names it
 # since q4/q4xl moved to strata-poly on 2026-12-06, and it stays only until that has run for a while.

@@ -1,14 +1,13 @@
 {
-  "cwd": "/opt/strata/terminal",
-  "backend": "hip",
-  "switch_on_request": true,
-  "idle_unload_s": 900,
-  "models": {
-    "q1": "server-q1.json",
-    "q3": "server-q3.json",
-    "q4": "server-qwen4.json",
-    "q4xl": "server-q4xl.json",
-    "inkling": "server-inkling.json",
-    "q8xl": "server-q8xl.json"
-  }
+ "cwd": "/opt/strata/terminal",
+ "backend": "hip",
+ "switch_on_request": true,
+ "idle_unload_s": 900,
+ "models": {
+  "q1": "server-q1.json",
+  "q3": "server-q3.json",
+  "q4xl": "server-q4xl.json",
+  "inkling": "server-inkling.json",
+  "q8xl": "server-q8xl.json"
+ }
 }

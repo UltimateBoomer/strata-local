@@ -92,19 +92,18 @@ make down
 ```
 
 Use your stored API key as a Bearer token and request model `q1`
-(`qwen3.8-flash-next-ud-iq1_m`), `q3`, `q4` or `inkling`. `/v1/models` lists all four.
+(`qwen3.8-flash-next-ud-iq1_m`), `q3`, `q4xl`, `q8xl` or `inkling`. `/v1/models` lists all five.
 `make down` preserves the model volume and credentials.
 
 ### Switching models
 
-One server holds six models and loads the one a request names (PolyStrata's
+One server holds five models and loads the one a request names (PolyStrata's
 `"switch_on_request"`, its `docs/BACKENDS.md`, "Changing the model"):
 
 | request `model` | model | engine | files |
 |---|---|---|---|
 | `q1`, `qwen3.8-flash-next-ud-iq1_m` | Qwen3.8-Flash-Next, Unsloth UD-IQ1_M (Dynamic V3.1) | `strata` | `config/{model,server}-q1.json` |
 | `q3`, `qwen3.8-flash-next-ud-iq3_xxs` | Qwen3.8-Flash-Next, Unsloth UD-IQ3_XXS (Dynamic V3.1) | `strata` | `config/{model,server}-q3.json` |
-| `q4`, `qwen4-35b-a3b-ud-iq2_m` | Qwen4-35B-A3B, Unsloth UD-IQ2_M (2026-12-04) | `strata-poly` | `config/{model,server}-qwen4.json` |
 | `q4xl`, `qwen4-35b-a3b-ud-q4_k_xl` | Qwen4-35B-A3B, Unsloth UD-Q4_K_XL (same revision) | `strata-poly` | `config/{model,server}-q4xl.json` |
 | `q8xl`, `qwen4-35b-a3b-ud-q8_k_xl` | Qwen4-35B-A3B, Unsloth UD-Q8_K_XL (same revision) | `strata-poly` | `config/{model,server}-q8xl.json` |
 | `inkling`, `inkling-2-mini-ud-q4_k_xl` | Inkling 2 Mini, Unsloth UD-Q4_K_XL | `strata-poly` | `config/{model,server}-inkling.json` |
@@ -119,7 +118,7 @@ the loaded engine and starts the other (only one model is in memory at a time),
 then is answered by it with that model's tokenizer, chat template and sampling.
 `POST /v1/load {"model": "q3"}` switches by hand; a request that names no model,
 or a name none of them has, is answered by the loaded one. `make init` downloads
-and prepares all six. `STRATA_MODEL=<name>` still serves
+and prepares all five. `STRATA_MODEL=<name>` still serves
 `config/server-<name>.json` alone.
 
 At each start `scripts/serve.py` writes one PolyStrata run config per model,
@@ -146,7 +145,6 @@ through the API, one request at a time, the model's own sampling and thinking:
 | q1 (UD-IQ1_M) | 32-38 tokens/s | about 1,100 tokens/s |
 | q3 (UD-IQ3_XXS) | 16-17 tokens/s | about 940 tokens/s |
 | inkling (UD-Q4_K_XL, 200K context) | 47-49 tokens/s | about 490-530 tokens/s; 775 with its hipBLASLt table (9K, one request) |
-| q4 (UD-IQ2_M, 128K context) | 82 tokens/s (one request, no drafter) | about 1,100 tokens/s (2.5K), 950 (6K) |
 | q4xl (UD-Q4_K_XL, 128K context) | 85 tokens/s | about 1,250 tokens/s (6K); 85K prompt in 67 s |
 
 With PolyStrata 0.2.20-poly.4-hotfix merged (the fork's `9d7d9e2b`, same day, one
@@ -236,43 +234,43 @@ Each model keeps part of its experts on the card and the rest in RAM, within
 (`STRATA_UNBUFFERED_LOAD=1`). IQ3_XXS's experts are larger, so more of them come
 from the SSD and it writes about half as fast as UD-IQ1_M.
 
-#### Qwen4-35B-A3B (`q4`, `q4xl`)
+#### Qwen4-35B-A3B (`q4xl`)
 
-Both quants run on `strata-poly`, PolyStrata's own engine: it reads the model's
-GGUF shards as they are, with no native pack and no engine built for its shape,
+`q4xl` runs on `strata-poly`, PolyStrata's own engine: it reads the model's GGUF
+shards as they are, with no native pack and no engine built for its shape,
 `--kv q8_0` at 256K, and `--expert-profile` in its own format
-(`/data/pack-<model>/expert-profile.poly.bin`, which it writes back after answers;
-the pack's `expert-profile.bin` is the fork engine's STRP profile — leave it, it is
-what a switch back needs).
+(`/data/pack-q4xl/expert-profile.poly.bin`, which it writes back after answers; the
+pack's `expert-profile.bin` is the fork engine's STRP profile — leave it, it is what
+a switch back needs).
 
-`q4` is Unsloth's UD-IQ2_M (2026-12-04, 26.6 GB in two shards plus
-`mmproj-BF16.gguf`), pinned at revision `85a5118` in `config/model-qwen4.json`. The
-model is the `qwen4exp` family with a shape of its own (hidden 2048, 40 layers,
-16:2 heads, 32 GDN value heads, 256 experts top-8, expert width 512,
-hyper-connection low rank 256); nothing in the image knows that shape any more.
-`q4xl` is the same model at UD-Q4_K_XL (36.2 GB, `config/model-q4xl.json`): its
-n-gram table is IQ4_NL (which the PLE reader takes) and its fused projections are
-Q8_0. Its second shard and the projector are the same files as `q4`'s, so
-`make init` links them instead of downloading them again, at the cost of 10 GB more
-download and about 10 GB more of the SSD streaming the experts that neither the
-card nor RAM holds.
+`q4xl` is Unsloth's UD-Q4_K_XL (36.2 GB in two shards plus `mmproj-BF16.gguf`),
+pinned at revision `85a5118` in `config/model-q4xl.json`. The model is the
+`qwen4exp` family with a shape of its own (hidden 2048, 40 layers, 16:2 heads,
+32 GDN value heads, 256 experts top-8, expert width 512, hyper-connection low rank
+256); nothing in the image knows that shape any more. Its n-gram table is IQ4_NL
+(which the PLE reader takes) and its fused projections are Q8_0, about 10 GB of the
+experts stream from the SSD (neither the card nor RAM holds them), and its second
+shard and the projector are the same files as `q4`'s (UD-IQ2_M), which `make init`
+links rather than downloading twice - `q4` itself is no longer in the deployment:
+its `config/server-qwen4.json` and `config/model-qwen4.json` were removed on
+2026-12-07, and `make init` keeps the 26.6 GB of IQ2_M files it had already
+downloaded until they are deleted from `/data/model-qwen4`.
 
-Both ran on the fork's own engine until 2026-12-06: `engine/strata-q4-lite`
+It ran on the fork's own engine until 2026-12-06: `engine/strata-q4-lite`
 (`-DSTRATA_GEOMETRY=q4_lite`, a native pack from `tools/iq_pack.py`, `--kv int8`,
 `--spec 2`), which is what the `feat/qwen4-a3b` work added — the fused
 `attn_qkv_gate` / `ssm_beta_alpha` / `hc_{attn,ffn}_down_inject` projections read
 from the one GGUF tensor's row ranges, the in-file MTP block (`blk.40` of 41)
 excluded as `block_count - nextn_predict_layers`, the `qwen4` pre-tokenizer, and a
 neutral 40×256 expert profile. Measured on pc26 with the same files, prompts and
-card, `strata-poly` wrote about 100 against about 74 tokens/s for `q4` and 85
-against 69 for `q4xl`, and read a 17.6K-token prompt in 10.0 and 14.0 s against
-16.5 and 16.2 s, so the configs moved. The image still builds `strata-q4-lite` and
-the packs stay in the volume: the switch back is `exe` and the `engine` block in the
-model's config, and both can go once this has run for a while.
+card, `strata-poly` wrote 85 against 69 tokens/s for `q4xl` and read a 17.6K-token
+prompt in 14.0 s against 16.2 s, so the config moved. The image still builds
+`strata-q4-lite` and the packs stay in the volume: the switch back is `exe` and the
+`engine` block in the model's config, and both can go once this has run for a while.
 
-Drafting: `q4` keeps `"drafting": "off"` (poly is started with `--no-draft`, and the
-suffix/lookup drafter, which needs no draft head, still runs); `q4xl` turns the
-in-file MTP block on (`"drafting": "mtp"`). Measured on pc26, four 160-token answers
+Drafting: `q4xl` runs the in-file MTP block (`"drafting": "mtp"`; with `"off"` poly
+is started with `--no-draft`, though the suffix/lookup drafter, which needs no draft
+head, still runs). Measured on pc26, four 160-token answers
 each: 61.4 / 79.1 / 101.4 / 97.6 tokens/s with MTP against 60.1 / 63.3 / 73.8 / 88.7
 without (median 88 against 69, the block's guesses accepted 65-79 %), and prefill
 unchanged (1.67-1.93K tokens/s for an 8K prompt). It is the 62 GB `q8xl` that does
@@ -282,16 +280,15 @@ is capped at 8 tokens and 8 is the default, `--lookup 0` measured worse (median 
 and `--lookup 8` no better (median 84) than the default 3, so the config sets only
 `drafting`.
 
-The context is 256K for all three variants (`"max_context": 262144`; an 85K-token
-prompt was measured at 78 s and a 167K-token one at 134 s on the old engine), and
-the model supports 1M. `--kv q8_0` is the cheapest cache `strata-poly` takes for
+The context is 256K (`"max_context": 262144`; an 85K-token prompt was measured at
+78 s and a 167K-token one at 134 s on the old engine), and the model supports 1M. `--kv q8_0` is the cheapest cache `strata-poly` takes for
 `qwen4exp` — it refuses `--kv int8` and `int8k` ("Gemma 4's; for a qwen35moe or
 kolibri1 model use --kv q8_0"), so this KV costs about four times the fork engine's
 int8 — and its attention caches take VRAM from the expert cache as a conversation
 grows, so a very long conversation spends the card's cache before it fails. Its
-hipBLASLt table is not calibrated yet: add `scripts/hipblaslt-shapes/q4.txt` and
+hipBLASLt table is not calibrated yet: add `scripts/hipblaslt-shapes/q4xl.txt` and
 `make tune` to make one, then point `engine_env.hipblaslt_tuning` at
-`config/<arch>-hipblaslt-<version>-q4.txt` (Inkling 2 shows how). Pictures work
+`config/<arch>-hipblaslt-<version>-q4xl.txt` (Inkling 2 shows how). Pictures work
 through the same `vision` block as before: `strata-vision` reads the tower and
 `strata-poly` gets the prompt's images from it (a 64×64 red square answered "Red",
 2026-12-06).
@@ -301,7 +298,7 @@ through the same `vision` block as before: `strata-vision` reads the tower and
 this quantization Unsloth leaves the fused `attn_qkv_gate` projections BF16 (the
 Q4/IQ sizes quantize them Q8_0), and `tools/iq_pack.py` splits a fused projection
 only when it is quantized - "is BF16: a fused projection must be quantized" - so
-there was no native pack for it even when `q4` and `q4xl` used one. It reads the two
+there was no native pack for it even when `q4xl` used one. It reads the two
 shards as they are (no pack: the model's prepare step writes only its tokenizer into
 `/data/pack-q8xl`), with `--kv q8_0` at the same 256K and `--prompt-batch 4096` -
 the largest batch `strata-poly` takes ("a prompt batch is 1 to 4096 tokens"; 8192 is
