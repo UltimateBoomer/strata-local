@@ -275,10 +275,63 @@ each: 61.4 / 79.1 / 101.4 / 97.6 tokens/s with MTP against 60.1 / 63.3 / 73.8 / 
 without (median 88 against 69, the block's guesses accepted 65-79 %), and prefill
 unchanged (1.67-1.93K tokens/s for an 8K prompt). It is the 62 GB `q8xl` that does
 not gain from MTP - there each guessed token's expert reads cost more than the
-guesses save. poly's other draft knobs have nothing left to give here: `--window`
-is capped at 8 tokens and 8 is the default, `--lookup 0` measured worse (median 69)
-and `--lookup 8` no better (median 84) than the default 3, so the config sets only
+guesses save. poly's other draft knobs have nothing left to give here: `--lookup 0`
+measured worse (median 69) and `--lookup 8` no better (median 84) than the default
+3, and `--window` cannot extend an MTP block's guesses past its own three in any
+case (`kBlockWindow` 4 in `engine/src/poly/main.cpp`: the window is the token the
+model has plus three guesses, each from the one before), so the config sets only
 `drafting`.
+
+Unsloth replaced the MTP head in every Qwen4 GGUF on 2026-12-07 (commit
+`400b9113`, `MTP/README.md` in the repository), and the pin above is the release
+before it: the first shard's `blk.40` bytes are what changed, so the second shard
+(sha256 `419b9385…`, the engram), `mmproj-BF16.gguf` and the pack are all as they
+were. A refresh is therefore one in-place graft of about 0.6 GB, with the deployment
+stopped (a running engine has the file mapped) and the graft run inside the image so
+that the path it writes is the volume's:
+
+```sh
+make down
+curl -sLO https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/raw/main/MTP/graft_mtp.py
+podman compose run --rm --no-deps --entrypoint python -v "$PWD/graft_mtp.py:/graft_mtp.py:ro" \
+  model-init /graft_mtp.py /data/model-q4xl/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf
+make up
+```
+
+A host with python of its own needs `huggingface_hub<1.0` (2.x hands the script an
+httpx session, and its `get(..., stream=True)` is a TypeError) and, when
+`~/.cache/huggingface/token` holds an expired one, `HF_HUB_DISABLE_IMPLICIT_TOKEN=1`
+(an OAuth `exp` claim failure says "Repository Not Found"); on pc26 it was
+`/tmp/hfgraft2/bin/python`, 50 s for the 0.59 GB graft plus the sha256 checks.
+
+No re-download: the new shard is the same size as the old, so `make init` reuses it
+(`scripts/model-init.py` compares sizes unless `STRATA_VERIFY_EXISTING=1`); and no
+re-pack, because `iq_pack.py` never packs `blk.40` and poly reads the block from the
+mmap'd shard. The script writes nothing unless the file is byte-for-byte the old
+release and the result byte-for-byte the new one, but it only moves forward: keep a
+`cp --reflink=auto` copy if the old head is wanted back. It matters here because the
+new head only raises the acceptance of the second and third guesses - 0.49 to 0.68
+and 0.16 to 0.54, 2.51 to 3.07 tokens accepted per window of three in Unsloth's
+llama.cpp run ([unsloth.ai/docs/models/qwen4](https://unsloth.ai/docs/models/qwen4),
+"MTP Speculative Decoding"), which took the same model from 192.1 to 220.8 tokens/s
+- while at one guess it is no better (0.87 to 0.85), and `strata-poly` guesses
+three deep.
+
+Applied on pc26 on 2026-12-07 (the file now hashes to the release's
+`df7f699d…`), it paid: `scripts/bench.py --model q4xl --max-tokens 160` with three
+160-token answers per prompt, greedy, two runs of each file alternated, moved decode
+from **77.0 to 90.8 tokens/s** on a ~250-token prompt (+17.9%) and from **80.3 to
+107.2** on a ~6,000-token prompt (+33.6%); the block accepted **79.8% against 72.0%**
+of the guesses it offered (1,354 offered against 1,179), the first-token time and
+prefill did not change (1.80k against 1.82k tokens/s on the 6K prompt, a 79K-token
+prompt still read cleanly), and a request at temperature 1.0 drafts as well (38 of
+51 accepted, 110.6 tokens/s), so the gain is not greedy-only. The pin above stays
+`85a5118` deliberately: with the graft in place the file is the new release, and a
+bump would make `make init` fetch the 24.7 GB shard again (new download-cache
+identity) and re-run its prepare steps, while the size it compares today matches.
+`STRATA_VERIFY_EXISTING=1` is the one thing that would now refuse the grafted file.
+The pre-graft shard is kept at `/home/caohc/q4xl-shard1-old.gguf` on pc26 (a
+reflink copy, so nearly free) for a rollback.
 
 The context is 256K (`"max_context": 262144`; an 85K-token prompt was measured at
 78 s and a 167K-token one at 134 s on the old engine), and the model supports 1M. `--kv q8_0` is the cheapest cache `strata-poly` takes for
@@ -488,12 +541,23 @@ stay on.
 
 Sampling is per model: each model's file has its own `sampling` (the defaults
 for the fields a request leaves out; a request's own values win). Both Qwen models
-start with the model card's thinking set (temperature 1.0, top_p 0.95, top_k 20);
+start with the model card's thinking set (temperature 1.0, top_p 0.95, top_k 20,
+min_p 0.0, presence_penalty 0.0, repetition_penalty 1.0);
 Inkling 2 Mini with Unsloth's recommended settings
 ([unsloth.ai/docs/models/inkling-2-mini](https://unsloth.ai/docs/models/inkling-2-mini):
 temperature 1.0, top_p 1.0, top_k 0, min_p 0.0), with top_k written as 64:
 PolyStrata's server takes 1-64 and sends 0 ("off") to the engine as 64. Without
 it, a request that set no temperature was answered greedily.
+
+Qwen4's card also has a non-thinking set - temperature 0.7, top_p 0.8, top_k 20,
+presence_penalty 1.5, no min_p or repetition penalty - and this deployment does not
+reach it: the server merges the card's set for the request's thinking state *under*
+the config's `sampling` block, which sets a temperature, so a request with
+`reasoning_effort` off still gets the thinking values, and only a request's own
+fields switch modes. The
+small-quant advice on the same page (min_p 0.01 and presence_penalty 1.5 for
+UD-IQ1_S, UD-IQ1_M and UD-IQ2_XXS) does not bear on the Qwen4 quants served here,
+which are UD-Q4_K_XL and UD-Q8_K_XL.
 
 `parallel` is a native top-level setting, currently `1` (one request at a time).
 Larger values add batch slots that use VRAM otherwise available to the expert
