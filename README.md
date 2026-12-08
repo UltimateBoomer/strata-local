@@ -104,7 +104,7 @@ One server holds five models and loads the one a request names (PolyStrata's
 |---|---|---|---|
 | `q1`, `qwen3.8-flash-next-ud-iq1_m` | Qwen3.8-Flash-Next, Unsloth UD-IQ1_M (Dynamic V3.1) | `strata` | `config/{model,server}-q1.json` |
 | `q3`, `qwen3.8-flash-next-ud-iq3_xxs` | Qwen3.8-Flash-Next, Unsloth UD-IQ3_XXS (Dynamic V3.1) | `strata` | `config/{model,server}-q3.json` |
-| `q4xl`, `qwen4-35b-a3b-ud-q4_k_xl` | Qwen4-35B-A3B, Unsloth UD-Q4_K_XL (same revision) | `strata-poly` | `config/{model,server}-q4xl.json` |
+| `q4xl`, `qwen4-35b-a3b-ud-q4_k_xl` | Qwen4-35B-A3B, Unsloth UD-Q4_K_XL + the BF16 engram (same revision) | `strata-poly` | `config/{model,server}-q4xl.json` |
 | `q8xl`, `qwen4-35b-a3b-ud-q8_k_xl` | Qwen4-35B-A3B, Unsloth UD-Q8_K_XL (same revision) | `strata-poly` | `config/{model,server}-q8xl.json` |
 | `inkling`, `inkling-2-mini-ud-q4_k_xl` | Inkling 2 Mini, Unsloth UD-Q4_K_XL | `strata-poly` | `config/{model,server}-inkling.json` |
 
@@ -243,15 +243,15 @@ shards as they are, with no native pack and no engine built for its shape,
 pack's `expert-profile.bin` is the fork engine's STRP profile — leave it, it is what
 a switch back needs).
 
-`q4xl` is Unsloth's UD-Q4_K_XL (36.2 GB in two shards plus `mmproj-BF16.gguf`),
-pinned at revision `85a5118` in `config/model-q4xl.json`. The model is the
-`qwen4exp` family with a shape of its own (hidden 2048, 40 layers, 16:2 heads,
-32 GDN value heads, 256 experts top-8, expert width 512, hyper-connection low rank
-256); nothing in the image knows that shape any more. Its n-gram table is IQ4_NL
-(which the PLE reader takes) and its fused projections are Q8_0, about 10 GB of the
-experts stream from the SSD (neither the card nor RAM holds them), and its second
-shard and the projector are the same files as `q4`'s (UD-IQ2_M), which `make init`
-links rather than downloading twice - `q4` itself is no longer in the deployment:
+`q4xl` is Unsloth's UD-Q4_K_XL (24.7 GB of trunk plus the 41 GB BF16 table, and
+`mmproj-BF16.gguf`), pinned at revision `85a5118` in `config/model-q4xl.json`. The
+model is the `qwen4exp` family with a shape of its own (hidden 2048, 40 layers, 16:2
+heads, 32 GDN value heads, 256 experts top-8, expert width 512, hyper-connection low
+rank 256); nothing in the image knows that shape any more. Its fused projections are
+Q8_0, about 10 GB of the experts stream from the SSD (neither the card nor RAM holds
+them), its projector is `mmproj-BF16.gguf`, and its n-gram table is the lossless BF16
+one Unsloth publishes apart from the quants (below). `q4` itself is no longer in the
+deployment:
 its `config/server-qwen4.json` and `config/model-qwen4.json` were removed on
 2026-12-07, and `make init` keeps the 26.6 GB of IQ2_M files it had already
 downloaded until they are deleted from `/data/model-qwen4`.
@@ -265,8 +265,12 @@ excluded as `block_count - nextn_predict_layers`, the `qwen4` pre-tokenizer, and
 neutral 40×256 expert profile. Measured on pc26 with the same files, prompts and
 card, `strata-poly` wrote 85 against 69 tokens/s for `q4xl` and read a 17.6K-token
 prompt in 14.0 s against 16.2 s, so the config moved. The image still builds
-`strata-q4-lite` and the packs stay in the volume: the switch back is `exe` and the
+`strata-q4-lite` and its pack stays in the volume: the switch back is `exe` and the
 `engine` block in the model's config, and both can go once this has run for a while.
+That pack is no longer rebuilt - `config/model-q4xl.json`'s `prepare` writes only the
+tokenizer now, because nothing on `strata-poly` reads a native pack - so a switch
+back re-links `/data/packs/7923fd60ab9d7939` (its `dense.bin` and
+`native_experts.txt`) or restores the `iq_pack.py` step first.
 
 Drafting: `q4xl` runs the in-file MTP block (`"drafting": "mtp"`; with `"off"` poly
 is started with `--no-draft`, though the suffix/lookup drafter, which needs no draft
@@ -282,11 +286,37 @@ case (`kBlockWindow` 4 in `engine/src/poly/main.cpp`: the window is the token th
 model has plus three guesses, each from the one before), so the config sets only
 `drafting`.
 
+**The n-gram table is BF16.** Unsloth puts a quantized table in every quant's second
+file (IQ4_NL up to UD-Q4_K_XL: 11.52 GB, 7.6 % row RMSE) and publishes the same table
+alone at other widths in `engram/` at the same revision
+(`Qwen4-35B-A3B-engram-{BF16,Q8_0,Q5_1,IQ4_NL}.gguf_file`); the BF16 file is the
+checkpoint's own table, lossless. `config/model-q4xl.json` downloads it as its own
+file and a `rename` puts it where the split's second file is expected, which is a file
+swap rather than an option only because this image builds the fork at
+`0.2.20-poly.11`: upstream's opt-in `--ple-gguf PATH` (`ce32121e2c`, 2026-12-07,
+issue #496) came 23 commits after the `poly.12` tag, so the next release merge brings
+it and the table can then stay a separate file the config names. Both widths load -
+the PLE reader takes F32, F16, BF16 and the quantized types, and `Shards` validates
+only the first file's `split.no`/`split.count` - and both are read row by row on the
+host: 16 rows of 128 values a token, 4 KB against 1.2 KB.
+
+Measured on pc26 (2026-12-08), 8 requests of ~300 tokens with 256 greedy tokens each
+and MTP on, engine's own timings, second session of each configuration (the first
+after a switch reads the table cold and came in 10-14 % lower: 94.7 and 102.2):
+BF16 **108.0** against IQ4_NL **116.8** tokens/s, a median 8 % slower; 6K-token
+prefill unchanged (1.54-1.85K against 1.76-1.82K tokens/s). The rows come from the
+SSD - about 5.6 major faults a token - and that is the 8 %: a 41 GB table cannot be
+resident on a 30 GB PC, so it costs a little on every token rather than falling off a
+cliff the way `q8xl`'s working set does. It costs 29 GB of disk. The quant's IQ4_NL
+shard is still in the volume (the earlier model folders), so going back is one
+`files`/`rename` pair reverted.
+
 Unsloth replaced the MTP head in every Qwen4 GGUF on 2026-12-07 (commit
 `400b9113`, `MTP/README.md` in the repository), and the pin above is the release
 before it: the first shard's `blk.40` bytes are what changed, so the second shard
-(sha256 `419b9385…`, the engram), `mmproj-BF16.gguf` and the pack are all as they
-were. A refresh is therefore one in-place graft of about 0.6 GB, with the deployment
+(sha256 `419b9385…`, the engram the config used until 2026-12-08), `mmproj-BF16.gguf`
+and the pack are all as they were. A refresh is therefore one in-place graft of about
+0.6 GB, with the deployment
 stopped (a running engine has the file mapped) and the graft run inside the image so
 that the path it writes is the volume's:
 
@@ -386,7 +416,7 @@ MTP is off for the same reason: with `"drafting": "mtp"` the in-file block accep
 it - the expert rows each guessed token reads cost more than the guesses save on a
 model bound by the SSD. Pinning is the cure for the paging, but it needs the first
 request to survive the pinning; on a 30 GB PC the honest answer is that `q8xl` wants
-more RAM (or `q4xl`, at 36 GB).
+more RAM (or `q4xl`, whose trunk is 24.7 GB and whose table is read from the SSD).
 
 ### As a systemd service (Quadlet)
 

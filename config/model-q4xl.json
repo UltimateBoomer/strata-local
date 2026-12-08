@@ -3,27 +3,19 @@
   "revision": "85a51187d937d87d799be9a10fa30732ee31432c",
   "files": [
     "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
-    "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf"
+    "engram/Qwen4-35B-A3B-engram-BF16.gguf_file"
   ],
+  "rename": {
+    "engram/Qwen4-35B-A3B-engram-BF16.gguf_file": "Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf"
+  },
   "vision_file": "mmproj-BF16.gguf",
   "prepare": [
     [
-      "iq_pack.py",
+      "strata_tokenizer.py",
       "--gguf",
       "{first_file}",
       "--out",
-      "{pack}",
-      "--compat-bf16"
-    ],
-    [
-      "make_profile.py",
-      "--no-base",
-      "--n-layer",
-      "40",
-      "--n-expert",
-      "256",
-      "--out",
-      "{pack}/expert-profile.bin"
+      "{pack}"
     ]
   ]
 }
